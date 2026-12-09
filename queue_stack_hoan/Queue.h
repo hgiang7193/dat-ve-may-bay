@@ -1,0 +1,99 @@
+#ifndef QUEUE_H
+#define QUEUE_H
+
+template <typename T>
+struct QueueNode {
+    T data;
+    QueueNode<T>* next;
+};
+
+// Cau truc Hang doi thong thuong (FIFO - Phuc vu danh sach cho dat ve)
+template <typename T>
+class MyQueue {
+private:
+    QueueNode<T>* front;
+    QueueNode<T>* rear;
+    int currentSize;
+
+    // Cam copy nong de tranh loi giai phong bo nho 2 lan (double-free)
+    MyQueue(const MyQueue&);
+    MyQueue& operator=(const MyQueue&);
+
+public:
+    // Ham khoi tao Hang doi - Time: O(1), Space: O(1)
+    MyQueue() {
+        front = nullptr;
+        rear = nullptr;
+        currentSize = 0;
+    }
+
+    // Ham huy tu dong giai phong bo nho - Time: O(N), Space: O(1)
+    ~MyQueue() {
+        clear();
+    }
+
+    // Xoa toan bo phan tu trong hang doi - Time: O(N), Space: O(1)
+    void clear() {
+        while (!isEmpty()) {
+            dequeue();
+        }
+    }
+
+    // Kiem tra hang doi co rong khong - Time: O(1), Space: O(1)
+    bool isEmpty() const {
+        return front == nullptr;
+    }
+
+    // Lay so luong phan tu hien co trong hang doi - Time: O(1), Space: O(1)
+    int size() const {
+        return currentSize;
+    }
+
+    // Them phan tu vao cuoi hang doi (Xep hang cho) - Time: O(1), Space: O(1)
+    void enqueue(const T& item) {
+        QueueNode<T>* newNode = new QueueNode<T>();
+        newNode->data = item;
+        newNode->next = nullptr;
+
+        if (rear == nullptr) {
+            front = rear = newNode;
+        } else {
+            rear->next = newNode;
+            rear = newNode;
+        }
+        currentSize++;
+    }
+
+    // Xoa phan tu o dau hang doi (Roi hang de cap ghe) - Time: O(1), Space: O(1)
+    void dequeue() {
+        if (isEmpty()) return;
+        QueueNode<T>* temp = front;
+        front = front->next;
+        if (front == nullptr) {
+            rear = nullptr;
+        }
+        delete temp;
+        currentSize--;
+    }
+
+    // Lay du lieu cua phan tu o dau hang doi ma khong xoa - Time: O(1), Space: O(1)
+    T getFront() const {
+        if (!isEmpty()) return front->data;
+        return T();
+    }
+
+    // Xuat toan bo phan tu trong hang doi ra mang out (theo thu tu FIFO)
+    // Time: O(N), Space: O(1) (mang out do nguoi goi cap phat du size() phan tu)
+    int toArray(T* out) const {
+        if (out == nullptr) return 0;
+        int count = 0;
+        QueueNode<T>* cur = front;
+        while (cur != nullptr) {
+            out[count++] = cur->data;
+            cur = cur->next;
+        }
+        return count;
+    }
+};
+
+#endif // QUEUE_H
