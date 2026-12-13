@@ -1,0 +1,1406 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SkyBook DSA — Hệ thống Đặt vé Máy bay (C++ Engine)</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --sidebar: #0f172a;
+    --sidebar-hover: #1e293b;
+    --primary: #0284c7;
+    --primary-dark: #0369a1;
+    --accent: #0ea5e9;
+    --success: #059669;
+    --success-bg: #ecfdf5;
+    --warning: #d97706;
+    --warning-bg: #fffbeb;
+    --danger: #dc2626;
+    --danger-bg: #fef2f2;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --radius: 14px;
+    --shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    width: 268px;
+    background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+    color: #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    padding: 22px 16px;
+    position: fixed;
+    top: 0; bottom: 0; left: 0;
+    z-index: 20;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 10px 22px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    margin-bottom: 18px;
+  }
+  .brand-logo {
+    width: 42px; height: 42px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0ea5e9, #2563eb);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+    box-shadow: 0 6px 16px rgba(14,165,233,0.35);
+  }
+  .brand h1 { font-size: 18px; font-weight: 700; color: #fff; letter-spacing: 0.3px; }
+  .brand span { font-size: 11px; color: #94a3b8; display: block; margin-top: 2px; }
+
+  .nav-group-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #64748b;
+    padding: 8px 12px 6px;
+    font-weight: 600;
+  }
+  .nav-btn {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: #cbd5e1;
+    text-align: left;
+    padding: 12px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+    transition: all 0.16s ease;
+  }
+  .nav-btn:hover { background: rgba(255,255,255,0.07); color: #fff; }
+  .nav-btn.active {
+    background: linear-gradient(135deg, #0284c7, #2563eb);
+    color: #fff;
+    box-shadow: 0 6px 14px rgba(2,132,199,0.32);
+  }
+  .nav-left { display: flex; align-items: center; gap: 10px; }
+  .nav-tag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.12);
+    color: #e0f2fe;
+  }
+  .sidebar-footer {
+    margin-top: auto;
+    padding: 14px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.08);
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.5;
+  }
+  .status-dot {
+    display: inline-block;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #10b981;
+    margin-right: 6px;
+    box-shadow: 0 0 8px #10b981;
+  }
+
+  /* Main content */
+  .main {
+    margin-left: 268px;
+    flex: 1;
+    padding: 26px 32px 48px;
+    max-width: 1440px;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 22px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .topbar h2 { font-size: 24px; font-weight: 700; color: var(--text); }
+  .topbar p { font-size: 13.5px; color: var(--muted); margin-top: 3px; }
+  .topbar-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  /* Role Switcher */
+  .role-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    background: rgba(255,255,255,0.07);
+    padding: 4px;
+    border-radius: 10px;
+    margin-bottom: 16px;
+  }
+  .role-btn {
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    padding: 8px 6px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .role-btn.active {
+    background: #0ea5e9;
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(14,165,233,0.35);
+  }
+  body.mode-customer .staff-only { display: none !important; }
+  body.mode-customer #waitlistGrid { grid-template-columns: 1fr; }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+  }
+  .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+  .kpi-val { font-size: 26px; font-weight: 800; color: var(--text); margin-top: 6px; }
+  .kpi-sub { font-size: 11.5px; color: var(--primary); margin-top: 4px; font-weight: 500; }
+
+  /* Cards & Panels */
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    padding: 20px 22px;
+    margin-bottom: 20px;
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .card-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .pill-blue { background: #e0f2fe; color: #0369a1; }
+  .pill-green { background: var(--success-bg); color: var(--success); }
+  .pill-amber { background: var(--warning-bg); color: var(--warning); }
+  .pill-red { background: var(--danger-bg); color: var(--danger); }
+  .pill-gray { background: #f1f5f9; color: #475569; }
+
+  /* Buttons & Inputs */
+  .btn {
+    border: none;
+    border-radius: 9px;
+    padding: 9px 15px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: all 0.15s ease;
+  }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-dark); transform: translateY(-1px); }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-success:hover { background: #047857; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-danger:hover { background: #b91c1c; }
+  .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+  .btn-outline:hover { background: #f8fafc; border-color: #cbd5e1; }
+  .btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 7px; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  input, select {
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    padding: 9px 12px;
+    font-size: 13.5px;
+    color: var(--text);
+    background: #fff;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(2,132,199,0.12); }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th {
+    text-align: left;
+    padding: 11px 12px;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border);
+  }
+  td {
+    padding: 12px;
+    border-bottom: 1px solid #f1f5f9;
+    vertical-align: middle;
+  }
+  tr:hover td { background: #f8fafc; }
+
+  .route-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+  .route-arrow { color: var(--primary); font-weight: 800; }
+
+  .seat-bar-wrap { width: 110px; }
+  .seat-bar-bg { height: 6px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+  .seat-bar-fill { height: 100%; border-radius: 99px; }
+
+  /* Two column layouts */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid-2-wide { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
+  @media (max-width: 1024px) { .grid-2, .grid-2-wide { grid-template-columns: 1fr; } }
+
+  /* Boarding Pass (F3) */
+  .boarding-pass {
+    border-radius: 16px;
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    color: #fff;
+    padding: 22px 24px;
+    position: relative;
+    overflow: hidden;
+    margin-top: 14px;
+  }
+  .bp-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .bp-route { display: flex; align-items: center; gap: 18px; margin: 14px 0 18px; }
+  .bp-code { font-size: 32px; font-weight: 800; letter-spacing: 1px; }
+  .bp-line { flex: 1; border-top: 2px dashed rgba(255,255,255,0.35); position: relative; text-align: center; }
+  .bp-plane { position: relative; top: -12px; background: #172b66; padding: 0 10px; font-size: 16px; }
+  .bp-meta {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    padding-top: 14px;
+    border-top: 1px dashed rgba(255,255,255,0.2);
+    font-size: 12.5px;
+  }
+  .bp-meta span { display: block; color: #93c5fd; font-size: 11px; margin-bottom: 3px; }
+  .bp-meta strong { font-size: 14px; }
+
+  /* Queue & Stack visuals (F4 + F7) */
+  .queue-flight-box {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 14px;
+    background: #f8fafc;
+  }
+  .queue-items { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .queue-item {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--primary);
+    border-radius: 9px;
+    padding: 10px 14px;
+  }
+  .queue-item.first { border-left-color: var(--success); background: #f0fdf4; }
+  .undo-box {
+    border-radius: 12px;
+    padding: 18px;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+  }
+
+  /* SVG Flight Network Map (F6) */
+  .map-container {
+    background: radial-gradient(circle at 30% 20%, #0f294a 0%, #0b1528 100%);
+    border-radius: 14px;
+    padding: 12px;
+    border: 1px solid #1e293b;
+    position: relative;
+  }
+  #networkSvg { width: 100%; height: 470px; display: block; }
+  .edge-line { stroke: rgba(148, 163, 184, 0.35); stroke-width: 2; fill: none; }
+  .edge-active {
+    stroke: #38bdf8;
+    stroke-width: 4;
+    fill: none;
+    filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.9));
+    stroke-dasharray: 9 5;
+    animation: dashFlow 0.9s linear infinite;
+  }
+  @keyframes dashFlow { to { stroke-dashoffset: -14; } }
+  .node-circle { fill: #1e293b; stroke: #38bdf8; stroke-width: 2.5; cursor: pointer; transition: r 0.15s; }
+  .node-circle.active { fill: #0ea5e9; stroke: #ffffff; stroke-width: 3; filter: drop-shadow(0 0 10px #38bdf8); }
+  .node-label { fill: #f8fafc; font-size: 12px; font-weight: 800; text-anchor: middle; pointer-events: none; }
+  .node-city { fill: #94a3b8; font-size: 10.5px; text-anchor: middle; pointer-events: none; }
+  .edge-price { fill: #94a3b8; font-size: 10px; font-weight: 600; text-anchor: middle; }
+  .edge-price.active { fill: #7dd3fc; font-size: 11px; font-weight: 800; }
+
+  /* Form layout */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .form-field { display: flex; flex-direction: column; gap: 5px; }
+  .form-field label { font-size: 12px; font-weight: 600; color: #334155; }
+  .form-full { grid-column: 1 / -1; }
+
+  /* Tabs */
+  .tab-section { display: none; }
+  .tab-section.active { display: block; animation: fadeIn 0.18s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    display: none; align-items: center; justify-content: center;
+    z-index: 100;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: #fff;
+    border-radius: 16px;
+    width: 100%; max-width: 540px;
+    padding: 24px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.25);
+  }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .modal-close { border: none; background: transparent; font-size: 22px; cursor: pointer; color: var(--muted); }
+
+  /* Toast */
+  .toast-wrap {
+    position: fixed;
+    right: 24px; bottom: 24px;
+    z-index: 200;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .toast {
+    min-width: 300px; max-width: 440px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 500;
+    box-shadow: 0 12px 30px rgba(15,23,42,0.22);
+    animation: slideIn 0.2s ease;
+  }
+  .toast-ok { background: #059669; }
+  .toast-err { background: #dc2626; }
+  .toast-info { background: #0284c7; }
+  @keyframes slideIn { from { transform: translateX(40px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* Benchmark bars */
+  .bar-row { display: flex; align-items: center; gap: 10px; margin: 7px 0; font-size: 12.5px; }
+  .bar-label { width: 110px; color: var(--muted); font-weight: 600; }
+  .bar-track { flex: 1; height: 18px; background: #e2e8f0; border-radius: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px; display: flex; align-items: center; padding-left: 8px; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; }
+</style>
+</head>
+<body class="mode-customer">
+
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-logo">&#9992;</div>
+    <div>
+      <h1>SkyBook</h1>
+      <span id="roleSubtitle">Cổng Hành khách</span>
+    </div>
+  </div>
+
+  <div class="role-switch">
+    <button class="role-btn active" id="btnRoleCustomer" onclick="setRole('customer')">&#128100; Hành khách</button>
+    <button class="role-btn" id="btnRoleStaff" onclick="setRole('staff')">&#128188; Nhân viên</button>
+  </div>
+
+  <div class="nav-group-label">Nghiệp vụ chính</div>
+  <button class="nav-btn active" onclick="switchTab('flights', this)">
+    <span class="nav-left">&#9992; Chuyến bay &amp; Sân bay</span>
+  </button>
+  <button class="nav-btn" onclick="switchTab('bookings', this)">
+    <span class="nav-left">&#127915; Đặt vé &amp; Tra cứu</span>
+  </button>
+  <button class="nav-btn" onclick="switchTab('waitlist', this)">
+    <span class="nav-left">&#9203; Hàng chờ &amp; Hoàn tác</span>
+  </button>
+  <button class="nav-btn" onclick="switchTab('routing', this)">
+    <span class="nav-left">&#128506; Hành trình rẻ nhất</span>
+  </button>
+
+  <div class="sidebar-footer">
+    <div><span class="status-dot"></span><strong style="color:#fff;">C++ Backend Active</strong></div>
+    <div style="margin-top:6px;">HashTable &bull; MergeSort &bull; Graph &bull; MinHeap &bull; Dijkstra &bull; Queue &bull; Stack &bull; FileIO</div>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="topbar">
+    <div>
+      <h2 id="pageTitle">Quản lý Chuyến bay &amp; Sân bay</h2>
+      <p id="pageSubtitle">Quản lý lịch bay, tìm kiếm và sắp xếp chuyến bay theo giá vé hoặc giờ khởi hành</p>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-outline" onclick="refreshState()">&#8635; Làm mới</button>
+      <button class="btn btn-primary staff-only" onclick="openModal('flightModal')">+ Thêm chuyến bay</button>
+      <button class="btn btn-success staff-only" onclick="openStorageModal()">&#128190; Lưu / Nạp dữ liệu</button>
+    </div>
+  </div>
+
+  <!-- KPI Cards -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Sân bay (V)</div>
+      <div class="kpi-val" id="kpiAirports">0</div>
+      <div class="kpi-sub">HashTable + Graph</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Tuyến bay (E)</div>
+      <div class="kpi-val" id="kpiRoutes">0</div>
+      <div class="kpi-sub">Danh sách kề</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Chuyến bay</div>
+      <div class="kpi-val" id="kpiFlights">0</div>
+      <div class="kpi-sub">Merge Sort O(n log n)</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Vé đặt chỗ</div>
+      <div class="kpi-val" id="kpiBookings">0</div>
+      <div class="kpi-sub">Tra cứu O(1)</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Hàng chờ</div>
+      <div class="kpi-val" id="kpiWaitlist">0</div>
+      <div class="kpi-sub">Queue FIFO</div>
+    </div>
+    <div class="kpi-card staff-only">
+      <div class="kpi-label">Lịch sử Undo</div>
+      <div class="kpi-val" id="kpiUndo">0</div>
+      <div class="kpi-sub">Stack LIFO</div>
+    </div>
+  </div>
+
+  <!-- TAB 1: F1 + F5 Flights & Airports -->
+  <section id="tab-flights" class="tab-section active">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          Danh sách chuyến bay
+          <span class="pill pill-blue">Merge Sort</span>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <input type="text" id="flightSearch" placeholder="Lọc theo mã CB, HAN, SGN..." oninput="renderFlights()" style="width:220px;">
+          <select id="sortSelect" onchange="refreshState()">
+            <option value="time_asc">Sắp xếp: Giờ khởi hành tăng dần</option>
+            <option value="time_desc">Sắp xếp: Giờ khởi hành giảm dần</option>
+            <option value="price_asc">Sắp xếp: Giá vé tăng dần</option>
+            <option value="price_desc">Sắp xếp: Giá vé giảm dần</option>
+            <option value="multi_price_time">Đa tiêu chí: Giá tăng &rarr; Giờ tăng</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã CB</th>
+              <th>Hành trình</th>
+              <th>Giờ khởi hành</th>
+              <th>Giá vé</th>
+              <th>Ghế còn trống</th>
+              <th>Trạng thái</th>
+              <th style="text-align:right;">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="flightsTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Danh sách Sân bay</div>
+        <button class="btn btn-outline btn-sm staff-only" onclick="openModal('airportModal')">+ Thêm sân bay</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Mã IATA</th><th>Tên sân bay</th><th>Thành phố</th></tr>
+          </thead>
+          <tbody id="airportsTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: F2 + F3 Bookings & Lookup -->
+  <section id="tab-bookings" class="tab-section">
+    <div class="grid-2">
+      <!-- F3 Lookup -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Tra cứu vé nhanh theo mã <span class="pill pill-blue">Hash Table O(1)</span></div>
+        </div>
+        <div style="display:flex; gap:10px;">
+          <input type="text" id="lookupCode" placeholder="Nhập mã đặt chỗ (VD: BK001, BK003, BK006)" style="flex:1;"
+                 onkeydown="if(event.key==='Enter') lookupTicket()">
+          <button class="btn btn-primary" onclick="lookupTicket()">Tra cứu</button>
+        </div>
+        <div id="lookupResult" style="margin-top:12px;">
+          <div style="padding:18px; background:#f8fafc; border-radius:12px; color:var(--muted); font-size:13.5px; text-align:center;">
+            Nhập mã đặt chỗ bất kỳ để tra cứu trực tiếp trong <code>BookingHashTable</code>.
+          </div>
+        </div>
+      </div>
+
+      <!-- F2 Create Booking -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Đặt vé máy bay mới <span class="pill pill-green">Tự động xếp hàng chờ</span></div>
+        </div>
+        <form onsubmit="submitBooking(event)" class="form-grid">
+          <div class="form-field form-full">
+            <label>Chọn chuyến bay</label>
+            <select id="bkFlightSelect" onchange="updateBookingFlightHint()" required></select>
+            <small id="bkFlightHint" style="color:var(--muted); font-size:12px;"></small>
+          </div>
+          <div class="form-field">
+            <label>Hành khách</label>
+            <select id="bkPaxSelect" onchange="toggleNewPaxFields()"></select>
+          </div>
+          <div class="form-field">
+            <label>Số ghế (VD: 05A, 14C)</label>
+            <input type="text" id="bkSeat" placeholder="05A" value="08A" required>
+          </div>
+          <div id="newPaxFields" class="form-full form-grid" style="display:none; background:#f8fafc; padding:12px; border-radius:10px; border:1px solid var(--border);">
+            <div class="form-field form-full">
+              <label>Họ và tên hành khách mới</label>
+              <input type="text" id="newPaxName" placeholder="Nguyen Minh Anh">
+            </div>
+            <div class="form-field">
+              <label>Số điện thoại</label>
+              <input type="text" id="newPaxPhone" placeholder="0909123456">
+            </div>
+            <div class="form-field">
+              <label>CCCD / Passport</label>
+              <input type="text" id="newPaxCard" placeholder="001201009988">
+            </div>
+          </div>
+          <div class="form-full">
+            <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Xác nhận Đặt vé</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Danh sách toàn bộ vé đặt chỗ</div>
+        <span class="pill pill-gray">Bấm "Hủy vé" để trả ghế hoặc tự động cấp ghế cho khách chờ</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã đặt chỗ</th>
+              <th>Hành khách</th>
+              <th>Chuyến bay</th>
+              <th>Ghế</th>
+              <th>Thời gian đặt</th>
+              <th>Trạng thái</th>
+              <th style="text-align:right;">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="bookingsTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: F4 + F7 Waitlist & Undo -->
+  <section id="tab-waitlist" class="tab-section">
+    <div class="grid-2" id="waitlistGrid">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Hàng đợi Danh sách chờ <span class="pill pill-blue">Queue FIFO</span></div>
+        </div>
+        <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">
+          Hành khách đứng ở vị trí <strong>#1 (đầu hàng)</strong> sẽ được tự động cấp ghế ngay khi có vé bị hủy trên đúng chuyến bay đó.
+        </p>
+        <div id="waitlistContainer"></div>
+      </div>
+
+      <div class="card staff-only">
+        <div class="card-header">
+          <div class="card-title">Ngăn xếp Hoàn tác Hủy vé <span class="pill pill-amber">Stack LIFO</span></div>
+        </div>
+        <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">
+          Hoàn tác khôi phục thao tác hủy vé gần nhất (trên đỉnh Stack). Nếu ghế vừa hủy đã tự động cấp cho người trong danh sách chờ, hệ thống sẽ từ chối Undo để đảm bảo toàn vẹn ghế.
+        </p>
+        <div id="undoContainer" class="undo-box"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: F6 Graph + Dijkstra -->
+  <section id="tab-routing" class="tab-section">
+    <div class="grid-2-wide">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Bản đồ Mạng bay <span class="pill pill-blue">Danh sách kề</span></div>
+          <button class="btn btn-outline btn-sm staff-only" onclick="openModal('routeModal')">+ Thêm tuyến bay</button>
+        </div>
+        <div class="map-container">
+          <svg id="networkSvg" viewBox="0 0 640 470"></svg>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Tìm hành trình rẻ nhất <span class="pill pill-green">Dijkstra + Min-Heap</span></div>
+        </div>
+        <div class="form-grid" style="margin-bottom:14px;">
+          <div class="form-field">
+            <label>Sân bay đi</label>
+            <select id="dijkstraOrigin"></select>
+          </div>
+          <div class="form-field">
+            <label>Sân bay đến</label>
+            <select id="dijkstraDest"></select>
+          </div>
+          <div class="form-full">
+            <button class="btn btn-primary" style="width:100%; justify-content:center;" onclick="runDijkstra()">
+              &#128269; Tìm lộ trình có tổng chi phí thấp nhất
+            </button>
+          </div>
+        </div>
+        <div id="dijkstraResult">
+          <div style="padding:18px; background:#f8fafc; border-radius:12px; color:var(--muted); font-size:13.5px; text-align:center;">
+            Chọn sân bay đi và đến (ví dụ <strong>HPH &rarr; PQC</strong> hoặc <strong>HPH &rarr; SGN</strong>) rồi bấm tìm kiếm để xem đường đi phát sáng trên bản đồ.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- Modal: Storage (Save / Load CSV & Binary) -->
+<div class="modal-backdrop" id="storageModal">
+  <div class="modal" style="max-width:580px;">
+    <div class="modal-header">
+      <h3>Lưu &amp; Nạp dữ liệu hệ thống</h3>
+      <button class="modal-close" onclick="closeModal('storageModal')">&times;</button>
+    </div>
+    <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">
+      Đồng bộ toàn bộ 6 bảng dữ liệu (<code>airports</code>, <code>routes</code>, <code>flights</code>, <code>passengers</code>, <code>bookings</code>, <code>waitlist</code>) trong thư mục <code>data/</code>.
+    </p>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px;">
+      <button class="btn btn-primary" style="justify-content:center; padding:12px;" onclick="fileOp('save','csv', this)">&#128190; Lưu ra CSV (data/*.csv)</button>
+      <button class="btn btn-success" style="justify-content:center; padding:12px;" onclick="fileOp('save','binary', this)">&#9889; Lưu ra Binary (data/*.bin)</button>
+      <button class="btn btn-outline" style="justify-content:center; padding:12px;" onclick="fileOp('load','csv', this)">&#128194; Nạp lại từ CSV</button>
+      <button class="btn btn-outline" style="justify-content:center; padding:12px;" onclick="fileOp('load','binary', this)">&#128194; Nạp lại từ Binary</button>
+    </div>
+    <div id="fileOpStatus" style="padding:14px; border-radius:11px; background:#f8fafc; border:1px solid var(--border); font-size:13px; color:var(--muted);">
+      Chọn thao tác Lưu hoặc Nạp ở trên để xem kết quả chi tiết.
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Add Flight -->
+<div class="modal-backdrop" id="flightModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Thêm chuyến bay mới</h3>
+      <button class="modal-close" onclick="closeModal('flightModal')">&times;</button>
+    </div>
+    <form onsubmit="submitFlight(event)" class="form-grid">
+      <div class="form-field">
+        <label>Mã chuyến bay</label>
+        <input type="text" id="flId" placeholder="VD: VN901" required>
+      </div>
+      <div class="form-field">
+        <label>Giá vé (VND)</label>
+        <input type="number" id="flPrice" value="1250000" min="0" required>
+      </div>
+      <div class="form-field">
+        <label>Sân bay đi</label>
+        <select id="flOrigin" required></select>
+      </div>
+      <div class="form-field">
+        <label>Sân bay đến</label>
+        <select id="flDest" required></select>
+      </div>
+      <div class="form-field form-full">
+        <label>Giờ khởi hành (YYYY-MM-DD HH:MM)</label>
+        <input type="text" id="flTime" value="2026-11-22 09:30" required>
+      </div>
+      <div class="form-field">
+        <label>Tổng số ghế</label>
+        <input type="number" id="flTotal" value="180" min="1" required>
+      </div>
+      <div class="form-field">
+        <label>Số ghế còn trống</label>
+        <input type="number" id="flAvail" value="180" min="0" required>
+      </div>
+      <div class="form-full" style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('flightModal')">Hủy</button>
+        <button type="submit" class="btn btn-primary">Thêm chuyến bay</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Add Airport -->
+<div class="modal-backdrop" id="airportModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Thêm sân bay mới</h3>
+      <button class="modal-close" onclick="closeModal('airportModal')">&times;</button>
+    </div>
+    <form onsubmit="submitAirport(event)" class="form-grid">
+      <div class="form-field form-full">
+        <label>Mã sân bay (3 ký tự, VD: VII, VCA)</label>
+        <input type="text" id="apId" placeholder="VII" maxlength="7" required>
+      </div>
+      <div class="form-field form-full">
+        <label>Tên sân bay</label>
+        <input type="text" id="apName" placeholder="San bay Quoc te Vinh" required>
+      </div>
+      <div class="form-field form-full">
+        <label>Thành phố</label>
+        <input type="text" id="apCity" placeholder="Nghe An" required>
+      </div>
+      <div class="form-full" style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('airportModal')">Hủy</button>
+        <button type="submit" class="btn btn-primary">Thêm sân bay</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Add Route -->
+<div class="modal-backdrop" id="routeModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Thêm tuyến bay trực tiếp</h3>
+      <button class="modal-close" onclick="closeModal('routeModal')">&times;</button>
+    </div>
+    <form onsubmit="submitRoute(event)" class="form-grid">
+      <div class="form-field form-full">
+        <label>Mã tuyến bay</label>
+        <input type="text" id="rtId" placeholder="RT016" required>
+      </div>
+      <div class="form-field">
+        <label>Sân bay đi</label>
+        <select id="rtOrigin" required></select>
+      </div>
+      <div class="form-field">
+        <label>Sân bay đến</label>
+        <select id="rtDest" required></select>
+      </div>
+      <div class="form-field">
+        <label>Giá vé cơ bản (VND &ge; 0)</label>
+        <input type="number" id="rtPrice" value="900000" min="0" required>
+      </div>
+      <div class="form-field">
+        <label>Khoảng cách (km)</label>
+        <input type="number" id="rtDist" value="500" min="1" required>
+      </div>
+      <div class="form-full" style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('routeModal')">Hủy</button>
+        <button type="submit" class="btn btn-primary">Thêm vào Đồ thị</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+let appState = null;
+let highlightedSegments = [];
+let highlightedNodes = new Set();
+
+const tabMeta = {
+  flights:  ['Quản lý Chuyến bay & Sân bay', 'Quản lý lịch bay, tìm kiếm và sắp xếp chuyến bay theo giá vé hoặc giờ khởi hành'],
+  bookings: ['Đặt vé, Hủy vé & Tra cứu vé', 'Đặt vé trực tiếp, tra cứu tức thì bằng bảng băm và tự động chuyển khách chờ khi hủy'],
+  waitlist: ['Danh sách chờ & Hoàn tác Hủy vé', 'Hàng đợi chờ công bằng (FIFO) và lịch sử hoàn tác thao tác hủy gần nhất (LIFO)'],
+  routing:  ['Mạng lưới Đường bay & Tìm hành trình rẻ nhất', 'Tìm lộ trình nối chuyến có tổng chi phí thấp nhất bằng Dijkstra và Min-Heap']
+};
+
+// Toa do dep tren ban do Viet Nam cho 8 san bay mau
+const fixedCoords = {
+  HAN: { x: 255, y: 78 },
+  HPH: { x: 405, y: 92 },
+  HUI: { x: 320, y: 190 },
+  DAD: { x: 455, y: 225 },
+  CXR: { x: 495, y: 318 },
+  DLI: { x: 345, y: 335 },
+  SGN: { x: 255, y: 390 },
+  PQC: { x: 115, y: 418 }
+};
+
+function fmtVND(n) {
+  return Number(n || 0).toLocaleString('vi-VN') + ' ₫';
+}
+
+function toast(msg, type = 'ok') {
+  const wrap = document.getElementById('toastWrap');
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type === 'err' ? 'toast-err' : (type === 'info' ? 'toast-info' : 'toast-ok'));
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => { el.remove(); }, 4200);
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll('.tab-section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  if (btn) btn.classList.add('active');
+  document.getElementById('pageTitle').textContent = tabMeta[id][0];
+  document.getElementById('pageSubtitle').textContent = tabMeta[id][1];
+  if (id === 'routing') renderGraphSVG();
+}
+
+function setRole(role) {
+  const isStaff = (role === 'staff');
+  document.body.classList.toggle('mode-staff', isStaff);
+  document.body.classList.toggle('mode-customer', !isStaff);
+  document.getElementById('btnRoleCustomer').classList.toggle('active', !isStaff);
+  document.getElementById('btnRoleStaff').classList.toggle('active', isStaff);
+  document.getElementById('roleSubtitle').textContent = isStaff ? 'Cổng Nhân viên Quản trị' : 'Cổng Hành khách';
+  toast(isStaff ? 'Đã chuyển sang chế độ Nhân viên quản trị' : 'Đã chuyển sang chế độ Hành khách', 'info');
+}
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+async function postForm(url, params) {
+  const body = new URLSearchParams(params).toString();
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body
+  });
+  return res.json();
+}
+
+async function refreshState() {
+  const sort = document.getElementById('sortSelect').value;
+  const res = await fetch('/api/state?sort=' + encodeURIComponent(sort));
+  appState = await res.json();
+  renderAll();
+}
+
+function renderAll() {
+  if (!appState) return;
+  const s = appState.stats;
+  document.getElementById('kpiAirports').textContent = s.airports;
+  document.getElementById('kpiRoutes').textContent = s.routes;
+  document.getElementById('kpiFlights').textContent = s.flights;
+  document.getElementById('kpiBookings').textContent = s.bookings;
+  document.getElementById('kpiWaitlist').textContent = s.waitlist;
+  document.getElementById('kpiUndo').textContent = s.undoCount;
+
+  renderFlights();
+  renderAirports();
+  renderBookings();
+  renderWaitlistAndUndo();
+  populateSelects();
+  renderGraphSVG();
+}
+
+function renderFlights() {
+  const q = (document.getElementById('flightSearch').value || '').trim().toLowerCase();
+  const tbody = document.getElementById('flightsTableBody');
+  const rows = appState.flights.filter(f =>
+    !q || f.flight_id.toLowerCase().includes(q) || f.origin.toLowerCase().includes(q) || f.destination.toLowerCase().includes(q)
+  );
+  tbody.innerHTML = rows.map(f => {
+    const pct = f.total_seats > 0 ? Math.round((f.available_seats / f.total_seats) * 100) : 0;
+    const barColor = f.available_seats === 0 ? '#dc2626' : (pct < 30 ? '#d97706' : '#059669');
+    const statusBadge = f.available_seats === 0
+      ? `<span class="pill pill-red">Hết chỗ (${f.waitlist_count} chờ)</span>`
+      : `<span class="pill pill-green">Đang mở bán</span>`;
+    return `<tr>
+      <td><strong>${f.flight_id}</strong><div style="font-size:11px;color:var(--muted);">${f.route_id}</div></td>
+      <td><span class="route-badge">${f.origin} <span class="route-arrow">&rarr;</span> ${f.destination}</span></td>
+      <td>${f.departure_time}</td>
+      <td><strong>${fmtVND(f.price)}</strong></td>
+      <td>
+        <div class="seat-bar-wrap">
+          <div style="font-size:12px;font-weight:600;">${f.available_seats} / ${f.total_seats}</div>
+          <div class="seat-bar-bg"><div class="seat-bar-fill" style="width:${pct}%;background:${barColor};"></div></div>
+        </div>
+      </td>
+      <td>${statusBadge}</td>
+      <td style="text-align:right; white-space:nowrap;">
+        <button class="btn btn-primary btn-sm" onclick="goBookFlight('${f.flight_id}')">${f.available_seats === 0 ? 'Đăng ký chờ' : 'Đặt vé'}</button>
+        <button class="btn btn-outline btn-sm staff-only" onclick="deleteFlight('${f.flight_id}')" style="color:var(--danger);">Xóa</button>
+      </td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px;">Không có chuyến bay phù hợp.</td></tr>';
+}
+
+function renderAirports() {
+  document.getElementById('airportsTableBody').innerHTML = appState.airports.map(a =>
+    `<tr><td><span class="pill pill-blue">${a.airport_id}</span></td><td><strong>${a.name}</strong></td><td>${a.city}</td></tr>`
+  ).join('');
+}
+
+function renderBookings() {
+  document.getElementById('bookingsTableBody').innerHTML = appState.bookings.map(b => {
+    const isBooked = b.status === 'BOOKED';
+    return `<tr>
+      <td><strong>${b.booking_id}</strong></td>
+      <td>${b.passenger_id} <span style="color:var(--muted);font-size:12px;">(${b.passenger_name || 'N/A'})</span></td>
+      <td><strong>${b.flight_id}</strong> <span style="color:var(--muted);font-size:12px;">${b.origin} &rarr; ${b.destination}</span></td>
+      <td><span class="pill pill-gray">${b.seat}</span></td>
+      <td style="font-size:12.5px;color:var(--muted);">${b.booking_time}</td>
+      <td><span class="pill ${isBooked ? 'pill-green' : 'pill-gray'}">${b.status}</span></td>
+      <td style="text-align:right;">
+        <button class="btn btn-outline btn-sm" onclick="quickLookup('${b.booking_id}')">Xem thẻ</button>
+        ${isBooked ? `<button class="btn btn-danger btn-sm" onclick="cancelBooking('${b.booking_id}')">Hủy vé</button>` : ''}
+      </td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);">Chưa có vé nào.</td></tr>';
+}
+
+function renderWaitlistAndUndo() {
+  // Waitlist grouped by flight_id
+  const groups = {};
+  appState.waitlist.forEach(w => {
+    if (!groups[w.flight_id]) groups[w.flight_id] = [];
+    groups[w.flight_id].push(w);
+  });
+  const wCont = document.getElementById('waitlistContainer');
+  const keys = Object.keys(groups);
+  if (keys.length === 0) {
+    wCont.innerHTML = '<div style="padding:22px;text-align:center;color:var(--muted);background:#f8fafc;border-radius:12px;">Tất cả hàng đợi danh sách chờ đang trống.</div>';
+  } else {
+    wCont.innerHTML = keys.map(fid => {
+      const items = groups[fid];
+      return `<div class="queue-flight-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>Chuyến bay ${fid}</strong>
+          <span class="pill pill-blue">${items.length} hành khách đang chờ</span>
+        </div>
+        <div class="queue-items">
+          ${items.map((w, idx) => `
+            <div class="queue-item ${idx === 0 ? 'first' : ''}">
+              <div>
+                <span class="pill ${idx === 0 ? 'pill-green' : 'pill-gray'}">#${w.position}${idx === 0 ? ' (Ưu tiên cấp ghế)' : ''}</span>
+                <strong style="margin-left:8px;">${w.passenger_id}</strong>
+                <span style="color:var(--muted);font-size:12.5px;">&mdash; ${w.passenger_name || ''}</span>
+              </div>
+              <small style="color:var(--muted);">${w.request_time}</small>
+            </div>`).join('')}
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // Undo Stack top
+  const uCont = document.getElementById('undoContainer');
+  const u = appState.lastUndo;
+  if (!u) {
+    uCont.innerHTML = `<div style="text-align:center;padding:18px;color:var(--muted);">
+      <div style="font-size:28px;margin-bottom:6px;">&#128230;</div>
+      Stack Undo đang trống. Hãy thử hủy một vé ở tab <strong>Đặt vé &amp; Tra cứu</strong>.
+    </div>`;
+  } else {
+    const blocked = u.seatReassigned;
+    uCont.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <span style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;">Đỉnh Stack (TOP)</span>
+        <span class="pill ${blocked ? 'pill-red' : 'pill-green'}">${blocked ? 'Ghế đã cấp khách chờ' : 'Có thể hoàn tác'}</span>
+      </div>
+      <div style="background:#fff;padding:14px;border-radius:10px;border:1px solid var(--border);margin-bottom:14px;">
+        <div style="font-size:15px;font-weight:700;">Vé ${u.booking_id} &bull; Chuyến ${u.flight_id}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:4px;">Hành khách: <strong>${u.passenger_id}</strong> &bull; Ghế: <strong>${u.seat}</strong></div>
+      </div>
+      <button class="btn ${blocked ? 'btn-danger' : 'btn-success'}" style="width:100%;justify-content:center;" onclick="triggerUndo()">
+        &#8630; Thực hiện Hoàn tác Hủy vé (Undo)
+      </button>`;
+  }
+}
+
+function populateSelects() {
+  const prevOrigin = document.getElementById('dijkstraOrigin').value || 'HPH';
+  const prevDest = document.getElementById('dijkstraDest').value || 'PQC';
+  const prevBkFl = document.getElementById('bkFlightSelect').value;
+
+  const apOptions = appState.airports.map(a => `<option value="${a.airport_id}">${a.airport_id} — ${a.city}</option>`).join('');
+  ['dijkstraOrigin', 'dijkstraDest', 'flOrigin', 'flDest', 'rtOrigin', 'rtDest'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = apOptions;
+  });
+  if (appState.airports.some(a => a.airport_id === prevOrigin)) document.getElementById('dijkstraOrigin').value = prevOrigin;
+  if (appState.airports.some(a => a.airport_id === prevDest)) document.getElementById('dijkstraDest').value = prevDest;
+  if (appState.airports.length >= 2) {
+    document.getElementById('flDest').selectedIndex = 1;
+    document.getElementById('rtDest').selectedIndex = 1;
+  }
+
+  document.getElementById('bkFlightSelect').innerHTML = appState.flights.map(f =>
+    `<option value="${f.flight_id}">${f.flight_id} (${f.origin} &rarr; ${f.destination} | ${f.departure_time} | Còn ${f.available_seats} ghế)</option>`
+  ).join('');
+  if (prevBkFl && appState.flights.some(f => f.flight_id === prevBkFl)) {
+    document.getElementById('bkFlightSelect').value = prevBkFl;
+  }
+  updateBookingFlightHint();
+
+  const paxSel = document.getElementById('bkPaxSelect');
+  const prevPax = paxSel.value;
+  paxSel.innerHTML = appState.passengers.map(p =>
+    `<option value="${p.passenger_id}">${p.passenger_id} — ${p.full_name}</option>`
+  ).join('') + '<option value="">+ Tạo hành khách mới...</option>';
+  if (prevPax) paxSel.value = prevPax;
+  toggleNewPaxFields();
+}
+
+function updateBookingFlightHint() {
+  const fid = document.getElementById('bkFlightSelect').value;
+  const f = appState.flights.find(x => x.flight_id === fid);
+  const hint = document.getElementById('bkFlightHint');
+  if (!f) { hint.textContent = ''; return; }
+  if (f.available_seats === 0) {
+    hint.innerHTML = `<span style="color:var(--danger);font-weight:600;">Chuyến ${f.flight_id} đã hết chỗ — hành khách sẽ tự động vào danh sách chờ FIFO (hiện có ${f.waitlist_count} người chờ).</span>`;
+  } else {
+    hint.innerHTML = `Giá vé: <strong>${fmtVND(f.price)}</strong> &bull; Còn trống <strong>${f.available_seats}/${f.total_seats}</strong> ghế.`;
+  }
+}
+
+function toggleNewPaxFields() {
+  const isNew = document.getElementById('bkPaxSelect').value === '';
+  document.getElementById('newPaxFields').style.display = isNew ? 'grid' : 'none';
+}
+
+function goBookFlight(fid) {
+  const navBtn = document.querySelectorAll('.nav-btn')[1];
+  switchTab('bookings', navBtn);
+  document.getElementById('bkFlightSelect').value = fid;
+  updateBookingFlightHint();
+}
+
+function quickLookup(bid) {
+  document.getElementById('lookupCode').value = bid;
+  lookupTicket();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function lookupTicket() {
+  const id = document.getElementById('lookupCode').value.trim().toUpperCase();
+  if (!id) return;
+  const res = await fetch('/api/booking/lookup?id=' + encodeURIComponent(id));
+  const data = await res.json();
+  const box = document.getElementById('lookupResult');
+  if (!data.found) {
+    box.innerHTML = `<div style="padding:16px;background:var(--danger-bg);color:var(--danger);border-radius:12px;font-weight:600;">
+      Không tìm thấy mã đặt chỗ "${id}" &nbsp;(Hash Table lookup: ${data.elapsedUs.toFixed(2)} µs)
+    </div>`;
+    return;
+  }
+  const b = data.booking;
+  box.innerHTML = `
+    <div class="boarding-pass">
+      <div class="bp-top">
+        <div>
+          <div style="font-size:11px;color:#93c5fd;text-transform:uppercase;letter-spacing:1px;">E-Ticket Boarding Pass</div>
+          <div style="font-size:18px;font-weight:800;">${b.booking_id} &bull; ${b.flight_id}</div>
+        </div>
+        <div style="text-align:right;">
+          <span class="pill ${b.status==='BOOKED'?'pill-green':'pill-red'}">${b.status}</span>
+          <div style="font-size:11px;color:#7dd3fc;margin-top:4px;">Hash Lookup: ${data.elapsedUs.toFixed(2)} µs</div>
+        </div>
+      </div>
+      <div class="bp-route">
+        <div class="bp-code">${b.origin || '---'}</div>
+        <div class="bp-line"><span class="bp-plane">&#9992;</span></div>
+        <div class="bp-code">${b.destination || '---'}</div>
+      </div>
+      <div class="bp-meta">
+        <div><span>Hành khách</span><strong>${b.passenger_name || b.passenger_id}</strong></div>
+        <div><span>Số ghế</span><strong>${b.seat}</strong></div>
+        <div><span>Khởi hành</span><strong>${b.departure_time || 'N/A'}</strong></div>
+        <div><span>Giá vé</span><strong>${fmtVND(b.price)}</strong></div>
+      </div>
+    </div>`;
+}
+
+async function submitBooking(e) {
+  e.preventDefault();
+  const res = await postForm('/api/booking/create', {
+    flight_id: document.getElementById('bkFlightSelect').value,
+    passenger_id: document.getElementById('bkPaxSelect').value,
+    full_name: document.getElementById('newPaxName').value,
+    phone: document.getElementById('newPaxPhone').value,
+    id_card: document.getElementById('newPaxCard').value,
+    seat: document.getElementById('bkSeat').value.trim().toUpperCase()
+  });
+  toast(res.message, res.ok ? (res.waitlisted ? 'info' : 'ok') : 'err');
+  if (res.ok) {
+    await refreshState();
+    if (res.booking_id) quickLookup(res.booking_id);
+  }
+}
+
+async function cancelBooking(bid) {
+  const res = await postForm('/api/booking/cancel', { booking_id: bid });
+  toast(res.message, res.ok ? (res.reassigned ? 'info' : 'ok') : 'err');
+  if (res.ok) await refreshState();
+}
+
+async function triggerUndo() {
+  const res = await postForm('/api/booking/undo', {});
+  toast(res.message, res.ok ? 'ok' : 'err');
+  await refreshState();
+}
+
+async function submitFlight(e) {
+  e.preventDefault();
+  const origin = document.getElementById('flOrigin').value;
+  const dest = document.getElementById('flDest').value;
+  const matchedRoute = (appState && appState.routes)
+    ? appState.routes.find(r => r.origin === origin && r.destination === dest)
+    : null;
+  const autoRouteId = matchedRoute ? matchedRoute.route_id : ('RT' + origin + dest).slice(0, 11);
+
+  const res = await postForm('/api/flight/add', {
+    flight_id: document.getElementById('flId').value.trim().toUpperCase(),
+    route_id: autoRouteId,
+    origin,
+    destination: dest,
+    departure_time: document.getElementById('flTime').value.trim(),
+    price: document.getElementById('flPrice').value,
+    total_seats: document.getElementById('flTotal').value,
+    available_seats: document.getElementById('flAvail').value
+  });
+  toast(res.message, res.ok ? 'ok' : 'err');
+  if (res.ok) {
+    document.getElementById('flId').value = '';
+    closeModal('flightModal');
+    await refreshState();
+  }
+}
+
+async function deleteFlight(fid) {
+  if (!confirm('Xóa chuyến bay ' + fid + '?')) return;
+  const res = await postForm('/api/flight/delete', { flight_id: fid });
+  toast(res.message, res.ok ? 'ok' : 'err');
+  if (res.ok) await refreshState();
+}
+
+async function submitAirport(e) {
+  e.preventDefault();
+  const res = await postForm('/api/airport/add', {
+    airport_id: document.getElementById('apId').value.trim().toUpperCase(),
+    name: document.getElementById('apName').value.trim(),
+    city: document.getElementById('apCity').value.trim()
+  });
+  toast(res.message, res.ok ? 'ok' : 'err');
+  if (res.ok) { closeModal('airportModal'); await refreshState(); }
+}
+
+async function submitRoute(e) {
+  e.preventDefault();
+  const res = await postForm('/api/route/add', {
+    route_id: document.getElementById('rtId').value.trim().toUpperCase(),
+    origin: document.getElementById('rtOrigin').value,
+    destination: document.getElementById('rtDest').value,
+    base_price: document.getElementById('rtPrice').value,
+    distance_km: document.getElementById('rtDist').value
+  });
+  toast(res.message, res.ok ? 'ok' : 'err');
+  if (res.ok) { closeModal('routeModal'); await refreshState(); }
+}
+
+// F6: SVG Flight Network Graph & Dijkstra
+function getNodePos(id, idx, total) {
+  if (fixedCoords[id]) return fixedCoords[id];
+  const angle = (idx / Math.max(1, total)) * Math.PI * 2;
+  return { x: 320 + Math.cos(angle) * 210, y: 235 + Math.sin(angle) * 175 };
+}
+
+function renderGraphSVG() {
+  if (!appState) return;
+  const svg = document.getElementById('networkSvg');
+  const posMap = {};
+  appState.airports.forEach((a, i) => { posMap[a.airport_id] = getNodePos(a.airport_id, i, appState.airports.length); });
+
+  let html = `<defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="rgba(148,163,184,0.5)"/>
+    </marker>
+    <marker id="arrowActive" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>`;
+
+  // Edges
+  appState.routes.forEach(r => {
+    const p1 = posMap[r.origin], p2 = posMap[r.destination];
+    if (!p1 || !p2) return;
+    const isAct = highlightedSegments.some(s => s.from === r.origin && s.to === r.destination);
+    // Offset slight curve so bidirectional edges (HAN<->SGN) don't overlap
+    const dx = p2.x - p1.x, dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    const curve = 16;
+    const mx = (p1.x + p2.x) / 2 + nx * curve;
+    const my = (p1.y + p2.y) / 2 + ny * curve;
+    html += `<path d="M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}"
+              class="${isAct ? 'edge-active' : 'edge-line'}"
+              marker-end="url(#${isAct ? 'arrowActive' : 'arrow'})"/>`;
+    const priceK = Math.round(r.base_price / 1000) + 'k';
+    html += `<text x="${mx}" y="${my - 4}" class="edge-price ${isAct ? 'active' : ''}">${priceK}</text>`;
+  });
+
+  // Nodes
+  appState.airports.forEach(a => {
+    const p = posMap[a.airport_id];
+    const isAct = highlightedNodes.has(a.airport_id);
+    html += `<g onclick="clickMapNode('${a.airport_id}')">
+      <circle cx="${p.x}" cy="${p.y}" r="${isAct ? 22 : 19}" class="node-circle ${isAct ? 'active' : ''}"/>
+      <text x="${p.x}" y="${p.y + 4}" class="node-label">${a.airport_id}</text>
+      <text x="${p.x}" y="${p.y + 34}" class="node-city">${a.city}</text>
+    </g>`;
+  });
+
+  svg.innerHTML = html;
+}
+
+function clickMapNode(id) {
+  document.getElementById('dijkstraDest').value = id;
+  runDijkstra();
+}
+
+async function runDijkstra() {
+  const o = document.getElementById('dijkstraOrigin').value;
+  const d = document.getElementById('dijkstraDest').value;
+  const res = await fetch(`/api/dijkstra?origin=${encodeURIComponent(o)}&dest=${encodeURIComponent(d)}`);
+  const data = await res.json();
+
+  highlightedSegments = data.segments || [];
+  highlightedNodes = new Set((data.path || []).map(p => p.airport_id));
+  renderGraphSVG();
+
+  const box = document.getElementById('dijkstraResult');
+  if (!data.found) {
+    box.innerHTML = `<div style="padding:18px;background:var(--danger-bg);color:var(--danger);border-radius:12px;">
+      <strong>Không tìm thấy hành trình</strong> từ <strong>${o}</strong> đến <strong>${d}</strong>!
+      <div style="font-size:12px;margin-top:6px;">Thời gian Dijkstra: ${data.elapsedUs.toFixed(2)} µs</div>
+    </div>`;
+    return;
+  }
+  const stepsHtml = data.segments.length === 0
+    ? '<div style="color:var(--muted);font-size:13px;">Điểm đi trùng điểm đến (0 chặng bay).</div>'
+    : data.segments.map((s, i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#fff;border:1px solid var(--border);border-radius:9px;margin-bottom:8px;">
+          <div><span class="pill pill-blue">Chặng ${i+1}</span> <strong style="margin-left:6px;">${s.from} &rarr; ${s.to}</strong></div>
+          <strong>${fmtVND(s.price)}</strong>
+        </div>`).join('');
+
+  box.innerHTML = `
+    <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <span class="pill pill-green">Tìm thấy tối ưu (${data.legs} chặng)</span>
+        <span style="font-size:12px;color:#0369a1;font-weight:600;">Dijkstra: ${data.elapsedUs.toFixed(2)} µs</span>
+      </div>
+      <div style="font-size:14.5px;font-weight:700;margin-bottom:12px;color:#0f172a;">
+        ${data.path.map(p => p.airport_id).join(' &rarr; ')}
+      </div>
+      ${stepsHtml}
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px dashed #7dd3fc;margin-top:8px;">
+        <span style="font-weight:600;color:#0369a1;">Tổng chi phí thấp nhất</span>
+        <span style="font-size:20px;font-weight:800;color:#0284c7;">${fmtVND(data.totalCost)}</span>
+      </div>
+    </div>`;
+}
+
+// Lưu / Nạp dữ liệu (CSV & Binary) với phản hồi trực tiếp trong modal
+function openStorageModal() {
+  openModal('storageModal');
+}
+
+async function fileOp(action, format, btnEl) {
+  const statusBox = document.getElementById('fileOpStatus');
+  if (btnEl) btnEl.disabled = true;
+  if (statusBox) {
+    statusBox.style.background = '#f0f9ff';
+    statusBox.style.borderColor = '#bae6fd';
+    statusBox.style.color = '#0369a1';
+    statusBox.innerHTML = 'Đang xử lý file...';
+  }
+  try {
+    const res = await postForm('/api/file/' + action, { format });
+    if (action === 'load' && res.ok) await refreshState();
+    const nowStr = new Date().toLocaleTimeString('vi-VN');
+    const msStr = (res.elapsedMs || 0).toFixed(2) + ' ms';
+    const ext = format === 'binary' ? '.bin' : '.csv';
+    const s = appState ? appState.stats : null;
+    const summary = s
+      ? `${s.airports} sân bay &bull; ${s.routes} tuyến &bull; ${s.flights} chuyến bay &bull; ${s.passengers} hành khách &bull; ${s.bookings} vé &bull; ${s.waitlist} chờ`
+      : '';
+    if (statusBox) {
+      statusBox.style.background = res.ok ? 'var(--success-bg)' : 'var(--danger-bg)';
+      statusBox.style.borderColor = res.ok ? '#a7f3d0' : '#fecaca';
+      statusBox.style.color = res.ok ? '#065f46' : '#991b1b';
+      statusBox.innerHTML = `
+        <div style="font-weight:700; margin-bottom:4px;">${res.ok ? '&#10004;' : '&#10006;'} ${res.message}</div>
+        <div style="font-size:12px;">Thời gian xử lý: <strong>${msStr}</strong> &bull; Lúc <strong>${nowStr}</strong> &bull; Định dạng <code>data/*${ext}</code></div>
+        ${res.ok && summary ? `<div style="font-size:12px; margin-top:4px;">Dữ liệu hiện tại: ${summary}</div>` : ''}`;
+    }
+    toast(`${res.message} (${msStr})`, res.ok ? 'ok' : 'err');
+  } catch (err) {
+    if (statusBox) {
+      statusBox.style.background = 'var(--danger-bg)';
+      statusBox.style.borderColor = '#fecaca';
+      statusBox.style.color = '#991b1b';
+      statusBox.textContent = 'Lỗi kết nối tới server: ' + err.message;
+    }
+    toast('Lỗi kết nối server: ' + err.message, 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+refreshState();
+</script>
+</body>
+</html>

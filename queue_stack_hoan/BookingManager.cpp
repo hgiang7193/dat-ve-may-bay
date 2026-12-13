@@ -13,8 +13,12 @@ static void copyString(char* dest, const char* src, int maxLen) {
         dest[0] = '\0';
         return;
     }
-    std::strncpy(dest, src, maxLen - 1);
-    dest[maxLen - 1] = '\0';
+    int i = 0;
+    while (i < maxLen - 1 && src[i] != '\0') {
+        dest[i] = src[i];
+        i++;
+    }
+    dest[i] = '\0';
 }
 
 // Time: O(1), Space: O(1)
