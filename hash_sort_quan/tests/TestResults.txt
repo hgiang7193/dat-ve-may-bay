@@ -1,0 +1,93 @@
+[OK] Insert flight
+[OK] Insert collision
+[OK] Both collision nodes found
+[OK] Reject duplicate
+[OK] Update all non-key fields including leap date
+[OK] Update preserves node, size, capacity and collision chain
+[OK] Reject missing flight
+[OK] Reject null key
+[OK] Reject empty key
+[OK] Reject changed key even if target exists
+[OK] Reject negative price
+[OK] Reject infinite price
+[OK] Reject NaN price
+[OK] Reject zero total seats
+[OK] Reject negative available seats
+[OK] Reject available > total
+[OK] Reject empty route ID
+[OK] Reject empty origin
+[OK] Reject empty destination
+[OK] Reject identical airports
+[OK] Reject nonterminated date
+[OK] Reject nonterminated flight ID
+[OK] 2026-02-29 08:00
+[OK] 1900-02-29 08:00
+[OK] 2026-04-31 08:00
+[OK] 2026-13-01 08:00
+[OK] 2026-01-00 08:00
+[OK] 2026-01-01 24:00
+[OK] 2026-01-01 08:60
+[OK] 2026/01/01 08:00
+[OK] 2026-01-01 8:00
+[OK] 0000-01-01 08:00
+[OK] All rejected updates preserve old data
+[OK] Update with supplied route and both airports
+[OK] Reject wrong route reference
+[OK] Reject route endpoints mismatch
+[OK] Reject missing airport; preserve old data
+[OK] Convenience overload
+[OK] Accept zero price and sold-out flight
+[OK] Accept all seats available
+[OK] Restore baseline for F3/F5
+[OK] Rehash after updating flight
+[OK] Reject invalid keys
+[OK] Safe array extraction
+[OK] F5 sort updated prices
+[OK] F5 descending prices
+[OK] F5 sort times ascending
+[OK] F5 sort times descending
+[OK] Stable merge for equal prices
+[OK] Multi-criteria priority
+[OK] Sorted check handles empty/null
+[OK] F1 displays all seven flights including updated fields
+[OK] F1 display does not mutate hash table
+[OK] F5 prints already sorted array in correct order
+[OK] F5 display leaves array unchanged
+[OK] Display restores cout formatting
+[OK] Display handles empty lists and invalid inputs
+
+--- Mau hien thi F1 ---
+=== DANH SACH CHUYEN BAY (7) ===
+Ma CB        Ma tuyen     Di       Den      Khoi hanh                    Gia (VND)     Tong ghe    Ghe trong
+------------------------------------------------------------------------------------------------------------
+VN106        RT001        HAN      SGN      2026-12-20 08:00               1000.00          100           80
+VN101        RT002        HAN      DAD      2028-02-29 22:59               1500.00          120          100
+VN110        RT001        HAN      SGN      2026-12-20 08:00               1000.00          100           80
+VN102        RT001        HAN      SGN      2026-12-20 08:00               1000.00          100           80
+VN103        RT001        HAN      SGN      2026-12-20 08:00               1000.00          100           80
+VN104        RT001        HAN      SGN      2026-12-20 08:00               1000.00          100           80
+VN105        RT001        HAN      SGN      2026-12-20 08:00               1000.00          100           80
+
+--- Mau hien thi F5 (gia tang dan) ---
+=== DANH SACH CHUYEN BAY (3) ===
+Ma CB        Ma tuyen     Di       Den      Khoi hanh                    Gia (VND)     Tong ghe    Ghe trong
+------------------------------------------------------------------------------------------------------------
+FIVE1        RT001        HAN      SGN      2026-12-20 08:00                100.00          100           80
+FIVE2        RT001        HAN      SGN      2026-12-20 08:00                500.00          100           80
+FIVE3        RT001        HAN      SGN      2026-12-20 08:00                900.00          100           80
+=== THONG TIN VE ===
+Ma dat cho   : BK001
+Hanh khach   : PAX001
+Chuyen bay   : VN101
+Ghe          : 12A
+Trang thai   : BOOKED
+Thoi gian dat: 
+Hanh trinh   : HAN -> DAD
+Khoi hanh    : 2028-02-29 22:59
+[OK] F3 booking lookup links to updated flight
+Khong tim thay ma dat cho: NOPE
+Ma dat cho khong hop le
+[OK] F3 handles missing and null booking
+[OK] Remove collision node
+[OK] Clear table
+Result: 61 passed, 0 failed

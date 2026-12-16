@@ -1,6 +1,7 @@
 #ifndef HASHTABLE_H
 #define HASHTABLE_H
 
+#include <cstring>
 #include "../common/Models.h"
 
 // ============================================================
@@ -43,9 +44,10 @@ public:
 
     bool insert(const T& item);            // them (false neu trung khoa)
     bool remove(const char* key);          // xoa theo khoa
-    T* find(const char* key);              // tra cuu, nullptr neu khong co
+    T* find(const char* key);              // tra cuu, nullptr neu khong co; KHONG sua khoa
     const T* find(const char* key) const;
-    int toArray(T* out) const;             // xuat ra mang (de dua vao MergeSort)
+    int toArray(T* out) const;             // out phai du getSize() phan tu
+    int toArray(T* out, int outCapacity) const; // -1 neu mang khong du cho
     void clear();
     int getSize() const;
     int getCapacity() const;
@@ -100,13 +102,17 @@ void HashTable<T>::rehash() {
     capacity = newCapacity;
 }
 
-// Time: O(1) trung binh (amortized, tinh ca rehash), O(n) xau nhat; Space: O(1)
+// Time: O(1) trung binh (amortized, tinh ca rehash), O(n) xau nhat khi m = O(n); Space: O(1) thuong, O(m) khi rehash
 template <typename T>
 bool HashTable<T>::insert(const T& item) {
-    if (find(getKey(item)) != nullptr) return false;   // trung khoa
-    if ((size + 1) * 4 > capacity * 3) rehash();       // load factor > 0.75
+    if (getKey == nullptr) return false;
+    const char* key = getKey(item);
+    if (key == nullptr || key[0] == '\0') return false;
+    if (find(key) != nullptr) return false;          // trung khoa
+    if ((static_cast<long long>(size) + 1) * 4 >
+        static_cast<long long>(capacity) * 3) rehash();       // load factor > 0.75
 
-    int idx = getIndex(getKey(item));
+    int idx = getIndex(key);
     HashNode<T>* node = new HashNode<T>;
     node->data = item;
     node->next = buckets[idx];
@@ -118,6 +124,7 @@ bool HashTable<T>::insert(const T& item) {
 // Time: O(1) trung binh, O(n) xau nhat; Space: O(1)
 template <typename T>
 const T* HashTable<T>::find(const char* key) const {
+    if (key == nullptr || key[0] == '\0') return nullptr;
     int idx = getIndex(key);
     HashNode<T>* cur = buckets[idx];
     while (cur != nullptr) {
@@ -136,6 +143,7 @@ T* HashTable<T>::find(const char* key) {
 // Time: O(1) trung binh, O(n) xau nhat; Space: O(1)
 template <typename T>
 bool HashTable<T>::remove(const char* key) {
+    if (key == nullptr || key[0] == '\0') return false;
     int idx = getIndex(key);
     HashNode<T>* cur = buckets[idx];
     HashNode<T>* prev = nullptr;
@@ -156,6 +164,7 @@ bool HashTable<T>::remove(const char* key) {
 // Time: O(n + m), Space: O(1) (mang out do nguoi goi cap phat, du n phan tu)
 template <typename T>
 int HashTable<T>::toArray(T* out) const {
+    if (out == nullptr && size > 0) return -1;
     int count = 0;
     for (int i = 0; i < capacity; i++) {
         HashNode<T>* cur = buckets[i];
@@ -165,6 +174,13 @@ int HashTable<T>::toArray(T* out) const {
         }
     }
     return count;
+}
+
+// Time: O(n + m), Space: O(1)
+template <typename T>
+int HashTable<T>::toArray(T* out, int outCapacity) const {
+    if (outCapacity < size) return -1;
+    return toArray(out);
 }
 
 // Time: O(n + m), Space: O(1)
@@ -207,6 +223,21 @@ class FlightHashTable : public HashTable<Flight> {
 public:
     explicit FlightHashTable(int initialCapacity = 16)
         : HashTable<Flight>(getFlightKey, initialCapacity) {}
+
+    // F1: Sua du lieu chuyen bay theo ma cu, khong duoc thay doi flight_id.
+    // false neu khong tim thay hoac du lieu moi khong hop le.
+    // Kiem tra FK va rang buoc voi ve da dat do module nghiep vu xu ly.
+    bool updateFlight(const char* flightId, const Flight& updated);
+    // Tien ich: tim theo flight_id trong updated (chi sua, khong them moi).
+    bool updateFlight(const Flight& updated);
+    // Neu module nghiep vu cung cap Route da tra cuu tu Graph va bang san bay,
+    // kiem tra them khoa ngoai va su phu hop cua hanh trinh truoc khi sua.
+    bool updateFlight(const char* flightId, const Flight& updated,
+                      const AirportHashTable& airports, const Route& route);
+
+    // F1: In toan bo chuyen bay theo thu tu duyet bucket, khong sap xep.
+    // Time: O(n + m), Space: O(n) cho mang sao chep.
+    void displayFlights() const;
 };
 
 class BookingHashTable : public HashTable<Booking> {

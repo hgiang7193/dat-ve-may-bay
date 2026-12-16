@@ -38,4 +38,11 @@ void sortFlightsByCriteria(Flight* arr, int n, const SortCriterion* criteria, in
 // Kiem tra mang da duoc sap xep theo cmp hay chua (dung cho test)
 bool isSortedFlights(const Flight* arr, int n, FlightCompare cmp);
 
+// F5: In mang chuyen bay theo dung thu tu hien tai (khong sap xep lai).
+// Namespace rieng de tranh trung ham in cua FlightManager chung.
+// Time: O(n), Space: O(1).
+namespace hash_sort_quan {
+    void printFlightTable(const Flight* arr, int n);
+}
+
 #endif
