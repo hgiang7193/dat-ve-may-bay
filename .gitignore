@@ -4,6 +4,10 @@
 *.exe
 a.out
 data/*.bin
+data/session-A/
+data/session-B/
+data/session.current
+data/session.tmp
 
 # IDEs
 .vscode/

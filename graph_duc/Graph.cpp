@@ -71,6 +71,14 @@ int Graph::getNumEdges() const {
 }
 
 // Time: O(V), Space: O(1)
+bool Graph::updateAirport(const Airport& airport) {
+    int index = getAirportIndex(airport.airport_id);
+    if (index < 0 || !airport.isValid()) return false;
+    airports[index] = airport;
+    return true;
+}
+
+// Time: O(V), Space: O(1)
 bool Graph::addAirport(const Airport& airport) {
     if (!airport.isValid()) {
         return false;

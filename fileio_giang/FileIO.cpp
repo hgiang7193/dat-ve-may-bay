@@ -1,6 +1,7 @@
 #include "FileIO.h"
 #include <fstream>
 #include <cmath>
+#include <cstddef>
 
 // ============================================================================
 // FileIO.cpp - Cai dat doc/ghi Text/CSV va Binary cho 6 bang trong Models.h
@@ -190,6 +191,7 @@ FileIOResult saveBinaryBlock(const char* filename, const char* magic,
         outFile.write(reinterpret_cast<const char*>(arr),
                       (std::streamsize)((std::size_t)count * sizeof(T)));
     }
+    outFile.flush();
     if (!outFile.good()) return FILEIO_IO_ERROR;
 
     outFile.close();
@@ -280,7 +282,7 @@ int countCSVRows(const char* filename) {
         stripLineEnding(line);
         if (!isBlankLine(line)) count++;
     }
-    return count;
+    return inFile.eof() ? count : -1;
 }
 
 // Time: O(1), Space: O(1)
@@ -293,6 +295,11 @@ int getBinaryRecordCount(const char* filename, const char* expectedMagic) {
     inFile.read(reinterpret_cast<char*>(&header), (std::streamsize)sizeof(BinaryHeader));
     if (!inFile.good()) return -1;
     if (std::memcmp(header.magic, expectedMagic, 4) != 0 || header.recordCount < 0) return -1;
+    // Check length before allocating a buffer based on the header.
+    if (header.recordSize <= 0) return -1;
+    inFile.seekg(0, std::ios::end);
+    if (inFile.tellg() != (long long)sizeof(BinaryHeader) +
+                          (long long)header.recordSize * header.recordCount) return -1;
     return header.recordCount;
 }
 
@@ -318,7 +325,7 @@ FileIOResult loadAirportsCSV(const char* filename, Airport* out, int maxCount, i
         if (isBlankLine(line)) continue;
 
         char* fields[4];
-        if (splitCSVLine(line, fields, 4) < 3) continue;
+        if (splitCSVLine(line, fields, 4) != 3) continue;
 
         Airport a;
         copyField(a.airport_id, fields[0], sizeof(a.airport_id));
@@ -347,6 +354,7 @@ FileIOResult saveAirportsCSV(const char* filename, const Airport* arr, int count
                 << arr[i].name << ','
                 << arr[i].city << '\n';
     }
+    outFile.flush();
     if (!outFile.good()) return FILEIO_IO_ERROR;
     return FILEIO_OK;
 }
@@ -383,7 +391,7 @@ FileIOResult loadRoutesCSV(const char* filename, Route* out, int maxCount, int& 
         if (isBlankLine(line)) continue;
 
         char* fields[6];
-        if (splitCSVLine(line, fields, 6) < 5) continue;
+        if (splitCSVLine(line, fields, 6) != 5) continue;
 
         Route r;
         copyField(r.route_id, fields[0], sizeof(r.route_id));
@@ -418,6 +426,7 @@ FileIOResult saveRoutesCSV(const char* filename, const Route* arr, int count) {
                 << priceBuf << ','
                 << arr[i].distance_km << '\n';
     }
+    outFile.flush();
     if (!outFile.good()) return FILEIO_IO_ERROR;
     return FILEIO_OK;
 }
@@ -454,7 +463,7 @@ FileIOResult loadFlightsCSV(const char* filename, Flight* out, int maxCount, int
         if (isBlankLine(line)) continue;
 
         char* fields[9];
-        if (splitCSVLine(line, fields, 9) < 8) continue;
+        if (splitCSVLine(line, fields, 9) != 8) continue;
 
         Flight f;
         copyField(f.flight_id, fields[0], sizeof(f.flight_id));
@@ -495,6 +504,7 @@ FileIOResult saveFlightsCSV(const char* filename, const Flight* arr, int count) 
                 << arr[i].total_seats << ','
                 << arr[i].available_seats << '\n';
     }
+    outFile.flush();
     if (!outFile.good()) return FILEIO_IO_ERROR;
     return FILEIO_OK;
 }
@@ -531,7 +541,7 @@ FileIOResult loadPassengersCSV(const char* filename, Passenger* out, int maxCoun
         if (isBlankLine(line)) continue;
 
         char* fields[5];
-        if (splitCSVLine(line, fields, 5) < 4) continue;
+        if (splitCSVLine(line, fields, 5) != 4) continue;
 
         Passenger p;
         copyField(p.passenger_id, fields[0], sizeof(p.passenger_id));
@@ -562,6 +572,7 @@ FileIOResult savePassengersCSV(const char* filename, const Passenger* arr, int c
                 << arr[i].phone << ','
                 << arr[i].id_card << '\n';
     }
+    outFile.flush();
     if (!outFile.good()) return FILEIO_IO_ERROR;
     return FILEIO_OK;
 }
@@ -598,7 +609,7 @@ FileIOResult loadBookingsCSV(const char* filename, Booking* out, int maxCount, i
         if (isBlankLine(line)) continue;
 
         char* fields[7];
-        if (splitCSVLine(line, fields, 7) < 6) continue;
+        if (splitCSVLine(line, fields, 7) != 6) continue;
 
         Booking b;
         copyField(b.booking_id, fields[0], sizeof(b.booking_id));
@@ -633,6 +644,7 @@ FileIOResult saveBookingsCSV(const char* filename, const Booking* arr, int count
                 << arr[i].status << ','
                 << arr[i].booking_time << '\n';
     }
+    outFile.flush();
     if (!outFile.good()) return FILEIO_IO_ERROR;
     return FILEIO_OK;
 }
@@ -668,10 +680,16 @@ FileIOResult loadWaitlistCSV(const char* filename, WaitlistEntry* out, int maxCo
         stripLineEnding(line);
         if (isBlankLine(line)) continue;
 
-        char* fields[5];
-        if (splitCSVLine(line, fields, 5) < 4) continue;
+        char* fields[6];
+        int columns = splitCSVLine(line, fields, 6);
+        if (columns != 4 && columns != 5) return FILEIO_INVALID_FORMAT;
 
         WaitlistEntry w;
+        if (columns == 5) {
+            if (!std::strcmp(fields[4], "1") || !std::strcmp(fields[4], "true")) w.is_vip = true;
+            else if (std::strcmp(fields[4], "0") && std::strcmp(fields[4], "false"))
+                return FILEIO_INVALID_FORMAT;
+        }
         copyField(w.flight_id, fields[0], sizeof(w.flight_id));
         copyField(w.passenger_id, fields[1], sizeof(w.passenger_id));
         if (!parseInt(fields[2], w.position)) continue;
@@ -693,20 +711,43 @@ FileIOResult saveWaitlistCSV(const char* filename, const WaitlistEntry* arr, int
     std::ofstream outFile(filename, std::ios::trunc);
     if (!outFile.is_open()) return FILEIO_CANNOT_OPEN;
 
-    outFile << "flight_id,passenger_id,position,request_time\n";
+    outFile << "flight_id,passenger_id,position,request_time,is_vip\n";
     for (int i = 0; i < count; i++) {
         outFile << arr[i].flight_id << ','
                 << arr[i].passenger_id << ','
                 << arr[i].position << ','
-                << arr[i].request_time << '\n';
+                << arr[i].request_time << ',' << (arr[i].is_vip ? 1 : 0) << '\n';
     }
+    outFile.flush();
     if (!outFile.good()) return FILEIO_IO_ERROR;
     return FILEIO_OK;
 }
 
 // Time: O(n), Space: O(1)
 FileIOResult loadWaitlistBinary(const char* filename, WaitlistEntry* out, int maxCount, int& outCount) {
-    return loadBinaryBlock<WaitlistEntry>(filename, "WAIT", out, maxCount, outCount);
+    // Old WAIT rows ended just before the new flag.
+    outCount = 0;
+    if (!filename || maxCount < 0 || (maxCount && !out)) return FILEIO_INVALID_ARGUMENT;
+    std::ifstream in(filename, std::ios::binary);
+    if (!in) return FILEIO_CANNOT_OPEN;
+    BinaryHeader h;
+    if (!in.read(reinterpret_cast<char*>(&h), sizeof(h)) ||
+        std::memcmp(h.magic, "WAIT", 4) || h.recordCount < 0)
+        return FILEIO_INVALID_FORMAT;
+
+    if (h.recordSize == offsetof(WaitlistEntry, is_vip)) {
+        for (; outCount < h.recordCount && outCount < maxCount; ++outCount) {
+            if (!in.read(reinterpret_cast<char*>(&out[outCount]), h.recordSize)) return FILEIO_IO_ERROR;
+            out[outCount].is_vip = false;
+        }
+        return outCount < h.recordCount ? FILEIO_BUFFER_TOO_SMALL : FILEIO_OK;
+    }
+    FileIOResult result = loadBinaryBlock<WaitlistEntry>(filename, "WAIT", out, maxCount, outCount);
+    for (int i = 0; i < outCount; ++i) {
+        const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&out[i]);
+        if (bytes[offsetof(WaitlistEntry, is_vip)] > 1) return FILEIO_INVALID_FORMAT;
+    }
+    return result;
 }
 
 // Time: O(n), Space: O(1)

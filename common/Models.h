@@ -176,7 +176,9 @@ struct WaitlistEntry {
     int position;           // Thứ tự chờ trong chuyến (duy nhất trong từng flight_id, >= 1)
     char request_time[20];  // Thời gian đăng ký chờ: "YYYY-MM-DD HH:MM"
 
-    WaitlistEntry() {
+    bool is_vip;            // Hạng tại thời điểm đăng ký chờ
+
+    WaitlistEntry() : is_vip(false) {
         flight_id[0] = '\0';
         passenger_id[0] = '\0';
         position = 0;

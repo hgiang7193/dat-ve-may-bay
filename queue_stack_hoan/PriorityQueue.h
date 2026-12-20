@@ -88,6 +88,21 @@ public:
     }
 
     // Xem thong tin phan tu o dau hang doi uu tien - Time: O(1), Space: O(1)
+    // O(n), copy in service order without removing entries.
+    int toArray(T* out) const {
+        int i = 0;
+        for (const PQNode<T>* p = front; p; p = p->next) out[i++] = p->data;
+        return i;
+    }
+
+    template <typename Predicate>
+    int findPosition(Predicate matches) const {
+        int rank = 1;
+        for (const PQNode<T>* p = front; p; p = p->next, ++rank)
+            if (matches(p->data)) return rank;
+        return 0;
+    }
+
     T getFront() const {
         if (!isEmpty()) return front->data;
         return T();

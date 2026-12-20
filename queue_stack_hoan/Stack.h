@@ -66,6 +66,11 @@ public:
     }
 
     // Lay du lieu o dinh Ngan xep ma khong xoa - Time: O(1), Space: O(1)
+    template <typename Visitor>
+    void forEach(Visitor visit) {
+        for (StackNode<T>* p = topNode; p; p = p->next) visit(p->data);
+    }
+
     T top() const {
         if (!isEmpty()) return topNode->data;
         return T();

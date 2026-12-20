@@ -1,7 +1,7 @@
 #include "BookingManager.h"
 
 // ============================================================================
-// BookingManager.cpp - Cai dat F2 (Dat/Huy ve), F4 (Danh sach cho FIFO), F7 (Undo)
+// BookingManager.cpp - Cai dat F2 (Dat/Huy ve), F4 (Danh sach cho VIP), F7 (Undo)
 // Ky hieu: F = so chuyen bay co danh sach cho, W = so khach trong hang cho 1 chuyen,
 //          B = so ve truyen vao khi kiem tra trung.
 // ============================================================================
@@ -32,7 +32,7 @@ const char* getBookingResultMessage(BookingResult code) {
         case BOOKING_ALREADY_CANCELLED:      return "Loi: ve da o trang thai huy truoc do";
         case BOOKING_MISMATCH:               return "Loi: ma chuyen bay hoac ma ve khong khop";
         case BOOKING_UNDO_EMPTY:             return "Loi: khong co lich su huy ve de hoan tac";
-        case BOOKING_UNDO_DENIED_REASSIGNED: return "Tu choi Undo: ghe da duoc cap cho khach trong danh sach cho";
+        case BOOKING_UNDO_DENIED_REASSIGNED: return "Không thể hoàn tác vì ghế đã được cấp cho khách khác.";
     }
     return "Loi khong xac dinh";
 }
@@ -94,33 +94,39 @@ BookingManager::FlightWaitlistNode* BookingManager::getOrCreateFlightWaitlist(co
 // Kiem tra hanh khach da co trong hang cho cua chuyen bay chua (khoa kep flight_id, passenger_id).
 // Time: O(W), Space: O(W)
 bool BookingManager::isPassengerInWaitlist(const FlightWaitlistNode* node,
-                                           const char* passengerId) const {
-    if (node == nullptr || passengerId == nullptr || node->queue.isEmpty()) return false;
-    int n = node->queue.size();
-    WaitlistEntry* arr = new WaitlistEntry[n];
-    node->queue.toArray(arr);
-
-    bool found = false;
-    for (int i = 0; i < n; i++) {
-        if (std::strcmp(arr[i].passenger_id, passengerId) == 0) {
-            found = true;
-            break;
-        }
-    }
-    delete[] arr;
-    return found;
+                                             const char* passengerId) const {
+    return node && passengerId && node->queue.findPosition([&](const WaitlistEntry& w) {
+        return std::strcmp(w.passenger_id, passengerId) == 0;
+    }) != 0;
 }
 
-// F2: Dat ve cho hanh khach tren chuyen bay.
-// Time: O(B) khi kiem tra trung (hoac O(1) neu existingBookings == nullptr),
-//       cong O(F + W) neu het ghe va autoWaitlist == true.
-// Space: O(1) (hoac O(W) khi autoWaitlist == true).
+// Rank changes when a VIP joins. position remains the original registration number.
+int BookingManager::waitlistRank(const char* flightId, const char* passengerId) const {
+    const FlightWaitlistNode* node = findFlightWaitlist(flightId);
+    if (!node || !passengerId) return 0;
+    return node->queue.findPosition([&](const WaitlistEntry& w) {
+        return std::strcmp(w.passenger_id, passengerId) == 0;
+    });
+}
+
+// O(B + H) for B bookings and H undo records. A waitlist request takes O(F + W).
 BookingResult BookingManager::bookTicket(Flight& flight, const Booking& newBooking,
                                          const Booking* existingBookings, int bookingCount,
-                                         bool autoWaitlist, WaitlistEntry* outWaitEntry) {
-    if (!flight.isValid() || !newBooking.isValid()) return BOOKING_INVALID_DATA;
+                                         bool autoWaitlist, WaitlistEntry* outWaitEntry, bool isVip) {
+    if (!flight.isValid()) return BOOKING_INVALID_DATA;
+    if (flight.available_seats == 0 && autoWaitlist) {
+        if (!newBooking.passenger_id[0] || !newBooking.booking_time[0]) return BOOKING_INVALID_DATA;
+    } else if (!newBooking.isValid()) return BOOKING_INVALID_DATA;
     if (std::strcmp(newBooking.flight_id, flight.flight_id) != 0) return BOOKING_MISMATCH;
     if (std::strcmp(newBooking.status, "BOOKED") != 0) return BOOKING_INVALID_DATA;
+
+    // Waiting does not reserve a seat, even if the requested seat is already taken.
+    if (flight.available_seats == 0) {
+        if (!autoWaitlist) return BOOKING_FLIGHT_FULL;
+        BookingResult result = addToWaitingList(flight.flight_id, newBooking.passenger_id,
+                                                 newBooking.booking_time, outWaitEntry, isVip);
+        return result == BOOKING_OK ? BOOKING_ADDED_TO_WAITLIST : result;
+    }
 
     if (existingBookings != nullptr && bookingCount > 0) {
         for (int i = 0; i < bookingCount; i++) {
@@ -135,23 +141,23 @@ BookingResult BookingManager::bookTicket(Flight& flight, const Booking& newBooki
         }
     }
 
-    if (flight.available_seats <= 0) {
-        if (!autoWaitlist) return BOOKING_FLIGHT_FULL;
-        BookingResult waitRes = addToWaitingList(flight.flight_id, newBooking.passenger_id,
-                                                 newBooking.booking_time, outWaitEntry);
-        if (waitRes != BOOKING_OK) return waitRes;
-        return BOOKING_ADDED_TO_WAITLIST;
-    }
+    // A direct resale invalidates older cancellations too, even below the top.
+    undoStack.forEach([&](UndoRecord& record) {
+        const Booking& old = record.cancelledBooking;
+        if (std::strcmp(old.flight_id, newBooking.flight_id) == 0 &&
+            std::strcmp(old.seat, newBooking.seat) == 0)
+            record.seatReassigned = true;
+    });
 
     flight.available_seats--;
     return BOOKING_OK;
 }
 
-// F4: Them hanh khach vao danh sach cho cua chuyen bay (FIFO).
-// Time: O(F + W) (tim hang cho chuyen bay + kiem tra trung khoa kep; enqueue la O(1)).
-// Space: O(W) de kiem tra trung hanh khach trong hang cho.
+// F4: Them hanh khach vao danh sach cho cua chuyen bay (VIP, FIFO cung hang).
+// Time: O(F + W) (tim hang cho chuyen bay + kiem tra trung khoa kep; enqueue la O(W)).
+// Space: O(1) ngoai nut moi.
 BookingResult BookingManager::addToWaitingList(const char* flightId, const char* passengerId,
-                                               const char* requestTime, WaitlistEntry* outEntry) {
+                                               const char* requestTime, WaitlistEntry* outEntry, bool isVip) {
     if (flightId == nullptr || passengerId == nullptr ||
         flightId[0] == '\0' || passengerId[0] == '\0') {
         return BOOKING_INVALID_DATA;
@@ -166,6 +172,7 @@ BookingResult BookingManager::addToWaitingList(const char* flightId, const char*
     copyString(entry.flight_id, flightId, sizeof(entry.flight_id));
     copyString(entry.passenger_id, passengerId, sizeof(entry.passenger_id));
     entry.position = node->nextPosition;
+    entry.is_vip = isVip;
     copyString(entry.request_time, requestTime != nullptr ? requestTime : "",
                sizeof(entry.request_time));
 
@@ -183,7 +190,9 @@ BookingResult BookingManager::loadWaitlistEntry(const WaitlistEntry& entry) {
     if (!entry.isValid()) return BOOKING_INVALID_DATA;
 
     FlightWaitlistNode* node = getOrCreateFlightWaitlist(entry.flight_id);
-    if (isPassengerInWaitlist(node, entry.passenger_id)) {
+    if (node->queue.findPosition([&](const WaitlistEntry& w) {
+        return w.position == entry.position || !std::strcmp(w.passenger_id, entry.passenger_id);
+    })) {
         return BOOKING_DUPLICATE;
     }
 
@@ -248,7 +257,7 @@ void BookingManager::displayWaitlist(const char* flightId) const {
                 WaitlistEntry* arr = new WaitlistEntry[n];
                 cur->queue.toArray(arr);
                 for (int i = 0; i < n; i++) {
-                    std::cout << "  #" << arr[i].position
+                    std::cout << "  #" << i + 1 << (arr[i].is_vip ? " VIP" : " Thuong")
                               << " | Khach: " << arr[i].passenger_id
                               << " | Dang ky luc: " << arr[i].request_time << "\n";
                 }
@@ -351,7 +360,7 @@ BookingResult BookingManager::undoLastCancellation(Flight& flight, Booking& targ
 
     UndoRecord lastRecord = undoStack.top();
 
-    // Rang buoc F7: Khong the Undo neu ghe da duoc cap cho nguoi trong danh sach cho
+    // Rang buoc F7: Khong the Undo neu ghe da duoc cap cho khach khac
     if (lastRecord.seatReassigned) {
         return BOOKING_UNDO_DENIED_REASSIGNED;
     }

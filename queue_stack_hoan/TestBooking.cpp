@@ -200,6 +200,50 @@ int main() {
           && afterLoad.position == 3,
           "Dong bo nextPosition sau khi loadWaitlistEntry");
 
+    // F4: VIP first, then request time and registration number.
+    BookingManager priority;
+    WaitlistEntry regular, vip, secondVip, first;
+    check(priority.addToWaitingList("VJ201", "A", "2026-11-20 09:00", &regular) == BOOKING_OK
+          && !regular.is_vip, "Regular passenger by default");
+    check(priority.addToWaitingList("VJ201", "B", "2026-11-20 09:30", &vip, true) == BOOKING_OK
+          && vip.is_vip && vip.position == 2, "VIP keeps registration number");
+    check(priority.waitlistRank("VJ201", "B") == 1 && priority.waitlistRank("VJ201", "A") == 2,
+          "VIP goes ahead of earlier regular passenger");
+    check(priority.addToWaitingList("VJ201", "C", "2026-11-20 09:30", &secondVip, true) == BOOKING_OK
+          && priority.waitlistRank("VJ201", "C") == 2, "Same-minute VIP tie");
+    check(priority.addToWaitingList("VJ201", "A", "2026-11-20 09:31", nullptr, true)
+          == BOOKING_DUPLICATE, "Changing tier cannot duplicate an entry");
+    BookingManager restored;
+    check(restored.loadWaitlistEntry(secondVip) == BOOKING_OK &&
+          restored.loadWaitlistEntry(vip) == BOOKING_OK && restored.peekNextWaitlist("VJ201", first)
+          && !strcmp(first.passenger_id, "B"), "Reload reverse order preserves priority");
+    WaitlistEntry conflict = vip;
+    strcpy(conflict.passenger_id, "D");
+    check(restored.loadWaitlistEntry(conflict) == BOOKING_DUPLICATE, "Reject reused registration number");
+    check(restored.addToWaitingList("VJ201", "D", "2026-11-20 08:00", nullptr, true) == BOOKING_OK
+          && restored.waitlistRank("VJ201", "D") == 1, "Earlier request time wins within VIP");
+    Flight full = makeFlight("VJ201","RT003","HAN","DAD","2026-11-20 07:15",850000,1,0);
+    Booking occupied = makeBooking("OLD","X","VJ201","1A","BOOKED","2026-11-15 08:00");
+    Booking replacement;
+    check(priority.cancelBookingAndReassign(full, occupied, "NEW", "2026-11-20 10:00", &replacement)
+          == BOOKING_OK && !strcmp(replacement.passenger_id,"B") && !strcmp(replacement.seat,"1A")
+          && full.available_seats == 0, "Reassign exact seat to first VIP");
+    check(priority.peekNextWaitlist("VJ201", first) && !strcmp(first.passenger_id,"C"),
+          "Next VIP now at front");
+    Booking request = makeBooking("REQ","D","VJ201","1A","BOOKED","2026-11-20 11:00");
+    request.seat[0] = '\0';
+    check(priority.bookTicket(full, request, &replacement, 1, true, nullptr, true)
+          == BOOKING_ADDED_TO_WAITLIST, "Full flight does not require a free seat");
+    strcpy(request.seat, "1A");
+    BookingManager direct;
+    full.total_seats = 3;
+    full.available_seats = 2;
+    check(direct.cancelBookingAndReassign(full, replacement, "NEXT", "2026-11-20 11:00")
+          == BOOKING_OK && direct.bookTicket(full, request) == BOOKING_OK, "Direct resale");
+    check(direct.undoLastCancellation(full, replacement) == BOOKING_UNDO_DENIED_REASSIGNED
+          && !strcmp(replacement.status, "CANCELLED") && full.available_seats == 2
+          && direct.hasUndoHistory(), "Direct resale blocks undo without popping");
+
     cout << "\nKet qua: " << passed << " passed, " << failed << " failed\n";
     return failed == 0 ? 0 : 1;
 }

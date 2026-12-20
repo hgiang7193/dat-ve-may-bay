@@ -58,6 +58,7 @@ public:
 
     // Them mot san bay (dinh) moi vao do thi. Time: O(V), Space: O(1)
     bool addAirport(const Airport& airport);
+    bool updateAirport(const Airport& airport);
 
     // Them mot tuyen bay co huong (canh) tu san bay di den san bay den.
     // Kiem tra price >= 0 va origin != dest. Time: O(V + deg+(u)), Space: O(1)

@@ -12,6 +12,9 @@
 #include <cmath>
 #include <ctime>
 #include <chrono>
+#include <memory>
+#include <windows.h>
+#include <climits>
 
 #include "common/Models.h"
 #include "hash_sort_quan/HashTable.h"
@@ -26,7 +29,7 @@
 // server.cpp - Giao dien Web App GUI cho He thong Dat ve May bay
 // Backend 100% C++ (Winsock2) ket noi truc tiep 4 module CTDL & GT:
 //   - hash_sort_quan/   : F1, F3, F5 (HashTable + MergeSort)
-//   - queue_stack_hoan/ : F2, F4, F7 (BookingManager: Queue FIFO + Stack LIFO)
+//   - queue_stack_hoan/ : F2, F4, F7 (BookingManager: Priority Queue + Stack LIFO)
 //   - graph_duc/        : F6 (Graph Danh sach ke + MinHeap + Dijkstra)
 //   - fileio_giang/     : F8 (FileIO CSV & Binary)
 //
@@ -160,112 +163,107 @@ static string getParam(const string& queryOrBody, const string& key) {
 // F8: Nap / Luu toan bo 6 bang du lieu
 // ============================================================================
 
-static void resetSystem(FlightBookingSystem& sys) {
-    sys.flightMgr.getFlightTable().clear();
-    sys.flightMgr.getAirportTable().clear();
-    sys.bookings.clear();
-    sys.passengers.clear();
-    sys.routeGraph.clear();
-    sys.bookingMgr.clear();
-    sys.nextBookingSeq = 1;
-    sys.nextPassengerSeq = 1;
+// Validate fixed-size fields before any strlen/strcmp on imported records.
+template <size_t N>
+static bool fieldOK(const char (&value)[N]) {
+    return memchr(value, 0, N) && !strpbrk(value, ",\r\n");
+}
+static bool fieldsOK(const Airport& a) {
+    return fieldOK(a.airport_id) && fieldOK(a.name) && fieldOK(a.city);
+}
+static bool fieldsOK(const Route& r) {
+    return fieldOK(r.route_id) && fieldOK(r.origin) && fieldOK(r.destination) && isfinite(r.base_price);
+}
+static bool fieldsOK(const Flight& f) {
+    return fieldOK(f.flight_id) && fieldOK(f.route_id) && fieldOK(f.origin) &&
+           fieldOK(f.destination) && fieldOK(f.departure_time) && isfinite(f.price);
+}
+static bool fieldsOK(const Passenger& p) {
+    return fieldOK(p.passenger_id) && fieldOK(p.full_name) && fieldOK(p.phone) && fieldOK(p.id_card);
+}
+static bool fieldsOK(const Booking& b) {
+    return fieldOK(b.booking_id) && fieldOK(b.passenger_id) && fieldOK(b.flight_id) &&
+           fieldOK(b.seat) && fieldOK(b.status) && fieldOK(b.booking_time);
+}
+static bool fieldsOK(const WaitlistEntry& w) {
+    return fieldOK(w.flight_id) && fieldOK(w.passenger_id) && fieldOK(w.request_time) &&
+           w.position < INT_MAX;
 }
 
-static bool loadAllData(FlightBookingSystem& sys, const char* dir, bool useBinary) {
-    resetSystem(sys);
-    char path[256];
-    int okTables = 0;
+template <typename T, typename Insert>
+static bool readTable(const char* dir, const char* name, bool binary, const char* magic,
+                      const char* columns, FileIOResult (*csv)(const char*, T*, int, int&),
+                      FileIOResult (*bin)(const char*, T*, int, int&), Insert insert, string& error) {
+    error = string(name) + (binary ? ".bin" : ".csv");
+    string path = string(dir) + "/" + error;
+    if (!binary) {
+        ifstream file(path);
+        string header;
+        if (!getline(file, header)) return false;
+        if (!header.empty() && header.back() == '\r') header.pop_back();
+        if (header != columns && !(string(name) == "waitlist" &&
+            header == "flight_id,passenger_id,position,request_time")) return false;
+    }
+    int count = binary ? getBinaryRecordCount(path.c_str(), magic) : countCSVRows(path.c_str());
+    if (count < 0) return false;
+    unique_ptr<T[]> rows(new T[count]);
+    int n = 0;
+    if ((binary ? bin : csv)(path.c_str(), rows.get(), count, n) != FILEIO_OK || n != count)
+        return false;
+    for (int i = 0; i < n; ++i)
+        if (!fieldsOK(rows[i]) || !rows[i].isValid() || !insert(rows[i])) return false;
+    return true;
+}
 
-    snprintf(path, sizeof(path), "%s/airports.%s", dir, useBinary ? "bin" : "csv");
-    int capA = useBinary ? getBinaryRecordCount(path, "AIRP") : countCSVRows(path);
-    if (capA > 0) {
-        Airport* arr = new Airport[capA];
-        int n = 0;
-        FileIOResult res = useBinary ? loadAirportsBinary(path, arr, capA, n) : loadAirportsCSV(path, arr, capA, n);
-        if (res == FILEIO_OK) {
-            for (int i = 0; i < n; i++) {
-                sys.flightMgr.addAirport(arr[i]);
-                sys.routeGraph.addAirport(arr[i]);
+struct SeatKey { char key[21]; };
+static const char* seatKey(const SeatKey& s) { return s.key; }
+
+// Build an independent system first. A failed import must preserve live data and Undo.
+static bool loadAllData(unique_ptr<FlightBookingSystem>& live, const char* dir, bool bin, string& error) {
+    unique_ptr<FlightBookingSystem> staged(new FlightBookingSystem);
+    FlightBookingSystem& sys = *staged;
+    HashTable<SeatKey> seats(seatKey);
+    if (!readTable(dir, "airports", bin, "AIRP", "airport_id,name,city",
+        loadAirportsCSV, loadAirportsBinary, [&](const Airport& a) {
+            return sys.flightMgr.addAirport(a) == RESULT_OK && sys.routeGraph.addAirport(a);
+        }, error)) return false;
+    if (!readTable(dir, "routes", bin, "ROUT", "route_id,origin,destination,base_price,distance_km",
+        loadRoutesCSV, loadRoutesBinary, [&](const Route& r) {
+            int before = sys.routeGraph.getNumEdges();
+            return sys.routeGraph.addRouteFromModel(r) && sys.routeGraph.getNumEdges() > before;
+        }, error)) return false;
+    if (!readTable(dir, "flights", bin, "FLGT",
+        "flight_id,route_id,origin,destination,departure_time,price,total_seats,available_seats",
+        loadFlightsCSV, loadFlightsBinary, [&](const Flight& f) {
+            return sys.flightMgr.addFlight(f) == RESULT_OK;
+        }, error)) return false;
+    if (!readTable(dir, "passengers", bin, "PAXN", "passenger_id,full_name,phone,id_card",
+        loadPassengersCSV, loadPassengersBinary, [&](const Passenger& p) {
+            int seq = parseTrailingNumber(p.passenger_id, "PAX");
+            if (seq >= sys.nextPassengerSeq) sys.nextPassengerSeq = seq + 1;
+            return sys.passengers.insert(p);
+        }, error)) return false;
+    if (!readTable(dir, "bookings", bin, "BOOK", "booking_id,passenger_id,flight_id,seat,status,booking_time",
+        loadBookingsCSV, loadBookingsBinary, [&](const Booking& b) {
+            if (!sys.passengers.find(b.passenger_id) || !sys.flightMgr.findFlight(b.flight_id)) return false;
+            if (!strcmp(b.status, "BOOKED")) {
+                SeatKey key;
+                snprintf(key.key, sizeof(key.key), "%s:%s", b.flight_id, b.seat);
+                if (!seats.insert(key)) return false;
             }
-            okTables++;
-        }
-        delete[] arr;
-    }
-
-    snprintf(path, sizeof(path), "%s/routes.%s", dir, useBinary ? "bin" : "csv");
-    int capR = useBinary ? getBinaryRecordCount(path, "ROUT") : countCSVRows(path);
-    if (capR > 0) {
-        Route* arr = new Route[capR];
-        int n = 0;
-        FileIOResult res = useBinary ? loadRoutesBinary(path, arr, capR, n) : loadRoutesCSV(path, arr, capR, n);
-        if (res == FILEIO_OK) {
-            for (int i = 0; i < n; i++) sys.routeGraph.addRouteFromModel(arr[i]);
-            okTables++;
-        }
-        delete[] arr;
-    }
-
-    snprintf(path, sizeof(path), "%s/flights.%s", dir, useBinary ? "bin" : "csv");
-    int capF = useBinary ? getBinaryRecordCount(path, "FLGT") : countCSVRows(path);
-    if (capF > 0) {
-        Flight* arr = new Flight[capF];
-        int n = 0;
-        FileIOResult res = useBinary ? loadFlightsBinary(path, arr, capF, n) : loadFlightsCSV(path, arr, capF, n);
-        if (res == FILEIO_OK) {
-            for (int i = 0; i < n; i++) sys.flightMgr.addFlight(arr[i]);
-            okTables++;
-        }
-        delete[] arr;
-    }
-
-    snprintf(path, sizeof(path), "%s/passengers.%s", dir, useBinary ? "bin" : "csv");
-    int capP = useBinary ? getBinaryRecordCount(path, "PAXN") : countCSVRows(path);
-    if (capP > 0) {
-        Passenger* arr = new Passenger[capP];
-        int n = 0;
-        FileIOResult res = useBinary ? loadPassengersBinary(path, arr, capP, n) : loadPassengersCSV(path, arr, capP, n);
-        if (res == FILEIO_OK) {
-            for (int i = 0; i < n; i++) {
-                sys.passengers.insert(arr[i]);
-                int seq = parseTrailingNumber(arr[i].passenger_id, "PAX");
-                if (seq >= sys.nextPassengerSeq) sys.nextPassengerSeq = seq + 1;
-            }
-            okTables++;
-        }
-        delete[] arr;
-    }
-
-    snprintf(path, sizeof(path), "%s/bookings.%s", dir, useBinary ? "bin" : "csv");
-    int capB = useBinary ? getBinaryRecordCount(path, "BOOK") : countCSVRows(path);
-    if (capB > 0) {
-        Booking* arr = new Booking[capB];
-        int n = 0;
-        FileIOResult res = useBinary ? loadBookingsBinary(path, arr, capB, n) : loadBookingsCSV(path, arr, capB, n);
-        if (res == FILEIO_OK) {
-            for (int i = 0; i < n; i++) {
-                sys.bookings.insert(arr[i]);
-                int seq = parseTrailingNumber(arr[i].booking_id, "BK");
-                if (seq >= sys.nextBookingSeq) sys.nextBookingSeq = seq + 1;
-            }
-            okTables++;
-        }
-        delete[] arr;
-    }
-
-    snprintf(path, sizeof(path), "%s/waitlist.%s", dir, useBinary ? "bin" : "csv");
-    int capW = useBinary ? getBinaryRecordCount(path, "WAIT") : countCSVRows(path);
-    if (capW > 0) {
-        WaitlistEntry* arr = new WaitlistEntry[capW];
-        int n = 0;
-        FileIOResult res = useBinary ? loadWaitlistBinary(path, arr, capW, n) : loadWaitlistCSV(path, arr, capW, n);
-        if (res == FILEIO_OK) {
-            for (int i = 0; i < n; i++) sys.bookingMgr.loadWaitlistEntry(arr[i]);
-            okTables++;
-        }
-        delete[] arr;
-    }
-
-    return okTables > 0;
+            int seq = parseTrailingNumber(b.booking_id, "BK");
+            if (seq >= sys.nextBookingSeq) sys.nextBookingSeq = seq + 1;
+            return sys.bookings.insert(b);
+        }, error)) return false;
+    if (!readTable(dir, "waitlist", bin, "WAIT", "flight_id,passenger_id,position,request_time,is_vip",
+        loadWaitlistCSV, loadWaitlistBinary, [&](const WaitlistEntry& w) {
+            const Flight* f = sys.flightMgr.findFlight(w.flight_id);
+            return f && f->available_seats == 0 && sys.passengers.find(w.passenger_id) &&
+                   sys.bookingMgr.loadWaitlistEntry(w) == BOOKING_OK;
+        }, error)) return false;
+    live.swap(staged);
+    error.clear();
+    return true;
 }
 
 static bool saveAllData(FlightBookingSystem& sys, const char* dir, bool useBinary) {
@@ -336,15 +334,26 @@ static string buildStateJSON(FlightBookingSystem& sys, const string& sortMode) {
        << "\"undoCount\":" << sys.bookingMgr.getUndoHistorySize()
        << "},";
 
-    // Airports
+    // Airports (sap xep tang dan theo airport_id)
     os << "\"airports\":[";
-    int nA = sys.routeGraph.getNumVertices();
-    for (int i = 0; i < nA; i++) {
-        Airport a = sys.routeGraph.getAirportByIndex(i);
-        if (i > 0) os << ",";
-        os << "{\"airport_id\":\"" << jsonEscape(a.airport_id)
-           << "\",\"name\":\"" << jsonEscape(a.name)
-           << "\",\"city\":\"" << jsonEscape(a.city) << "\"}";
+    int nA = sys.flightMgr.getAirportTable().getSize();
+    if (nA > 0) {
+        Airport* arrA = new Airport[nA];
+        sys.flightMgr.getAirportTable().toArray(arrA);
+        for (int i = 0; i < nA - 1; i++) {
+            for (int j = i + 1; j < nA; j++) {
+                if (strcmp(arrA[i].airport_id, arrA[j].airport_id) > 0) {
+                    Airport tmp = arrA[i]; arrA[i] = arrA[j]; arrA[j] = tmp;
+                }
+            }
+        }
+        for (int i = 0; i < nA; i++) {
+            if (i > 0) os << ",";
+            os << "{\"airport_id\":\"" << jsonEscape(arrA[i].airport_id)
+               << "\",\"name\":\"" << jsonEscape(arrA[i].name)
+               << "\",\"city\":\"" << jsonEscape(arrA[i].city) << "\"}";
+        }
+        delete[] arrA;
     }
     os << "],";
 
@@ -462,7 +471,8 @@ static string buildStateJSON(FlightBookingSystem& sys, const string& sortMode) {
             os << "{\"flight_id\":\"" << jsonEscape(arrW[i].flight_id)
                << "\",\"passenger_id\":\"" << jsonEscape(arrW[i].passenger_id)
                << "\",\"passenger_name\":\"" << jsonEscape(pax ? pax->full_name : "")
-               << "\",\"position\":" << arrW[i].position
+               << "\",\"is_vip\":" << (arrW[i].is_vip ? "true" : "false")
+               << ",\"position\":" << arrW[i].position
                << ",\"request_time\":\"" << jsonEscape(arrW[i].request_time) << "\"}";
         }
         delete[] arrW;
@@ -649,6 +659,58 @@ static void sendResponse(SOCKET client, const string& status, const string& cont
     }
 }
 
+// Alternate two binary snapshots, publishing only a fully written set of six.
+// Manual CSV and binary exports remain independent restore points.
+static const char* latestSession() {
+    ifstream pointer("data/session.current");
+    char slot;
+    if (!(pointer >> slot)) return nullptr;
+    return slot == 'A' ? "data/session-A" : slot == 'B' ? "data/session-B" : nullptr;
+}
+
+static bool checkpoint(FlightBookingSystem& sys) {
+    const char* current = latestSession();
+    bool writeA = !current || strcmp(current, "data/session-A");
+    const char* dir = writeA ? "data/session-A" : "data/session-B";
+    if (!CreateDirectoryA(dir, nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
+    if (!saveAllData(sys, dir, true)) return false;
+    ofstream marker("data/session.tmp", ios::trunc);
+    marker << (writeA ? 'A' : 'B');
+    marker.close();
+    return marker.good() && MoveFileExA("data/session.tmp", "data/session.current",
+                                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+}
+
+// Graph::addRoute retains the minimum price for parallel flights.
+static void buildAvailableGraph(FlightBookingSystem& sys, Graph& available) {
+    for (int i = 0; i < sys.routeGraph.getNumVertices(); ++i)
+        available.addAirport(sys.routeGraph.getAirportByIndex(i));
+    int n = sys.flightMgr.getFlightTable().getSize();
+    unique_ptr<Flight[]> rows(new Flight[n]);
+    sys.flightMgr.getFlightTable().toArray(rows.get());
+    for (int i = 0; i < n; ++i) {
+        const Flight& f = rows[i];
+        if (f.available_seats > 0)
+            available.addRoute(f.origin, f.destination, f.price, f.route_id);
+    }
+}
+
+static int bookingCount(FlightBookingSystem& sys, const char* fid, bool activeOnly) {
+    int n = sys.bookings.getSize(), count = 0;
+    unique_ptr<Booking[]> rows(new Booking[n]);
+    sys.bookings.toArray(rows.get());
+    for (int i = 0; i < n; ++i)
+        if (!strcmp(rows[i].flight_id, fid) && (!activeOnly || !strcmp(rows[i].status, "BOOKED")))
+            ++count;
+    return count;
+}
+
+static int inputNumber(const string& value) {
+    if (value.empty() || value.find_first_not_of("0123456789") != string::npos) return -1;
+    long long n = strtoll(value.c_str(), nullptr, 10);
+    return n <= INT_MAX ? (int)n : -1;
+}
+
 static string readFileText(const char* filepath) {
     ifstream in(filepath, ios::binary);
     if (!in.is_open()) return "";
@@ -657,8 +719,9 @@ static string readFileText(const char* filepath) {
     return ss.str();
 }
 
-static void handleRequest(FlightBookingSystem& sys, SOCKET client,
+static void handleRequest(unique_ptr<FlightBookingSystem>& live, SOCKET client,
                           const string& method, const string& fullPath, const string& body) {
+    FlightBookingSystem& sys = *live;
     string path = fullPath;
     string query;
     size_t qpos = fullPath.find('?');
@@ -666,6 +729,19 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
         path = fullPath.substr(0, qpos);
         query = fullPath.substr(qpos + 1);
     }
+
+    auto replyChange = [&](bool changed, const ostringstream& response) {
+        string json = response.str();
+        if (changed && !checkpoint(*live)) {
+            json.pop_back();
+            json += ",\"saveWarning\":true}";
+        }
+        sendResponse(client, "200 OK", "application/json; charset=utf-8", json);
+    };
+    auto reject = [&](const char* message) {
+        sendResponse(client, "200 OK", "application/json; charset=utf-8",
+                     "{\"ok\":false,\"message\":\"" + jsonEscape(message) + "\"}");
+    };
 
     // Serve UI
     if (method == "GET" && (path == "/" || path == "/index.html")) {
@@ -725,8 +801,10 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
     if (method == "GET" && path == "/api/dijkstra") {
         string origin = getParam(query, "origin");
         string dest = getParam(query, "dest");
+        Graph available;
+        buildAvailableGraph(sys, available);
         auto t0 = chrono::high_resolution_clock::now();
-        PathResult res = Dijkstra::findCheapestPath(sys.routeGraph, origin.c_str(), dest.c_str());
+        PathResult res = Dijkstra::findCheapestPath(available, origin.c_str(), dest.c_str());
         auto t1 = chrono::high_resolution_clock::now();
         double elapsedUs = chrono::duration<double, micro>(t1 - t0).count();
 
@@ -737,7 +815,7 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
            << ",\"legs\":" << (res.found && res.pathLength > 0 ? res.pathLength - 1 : 0)
            << ",\"path\":[";
         for (int i = 0; i < res.pathLength; i++) {
-            Airport ap = sys.routeGraph.getAirportByIndex(res.pathIndices[i]);
+            Airport ap = available.getAirportByIndex(res.pathIndices[i]);
             if (i > 0) os << ",";
             os << "{\"airport_id\":\"" << jsonEscape(ap.airport_id)
                << "\",\"name\":\"" << jsonEscape(ap.name)
@@ -747,13 +825,13 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
         for (int i = 0; i + 1 < res.pathLength; i++) {
             int u = res.pathIndices[i], v = res.pathIndices[i + 1];
             double segPrice = 0;
-            EdgeNode* e = sys.routeGraph.getAdjList(u);
+            EdgeNode* e = available.getAdjList(u);
             while (e != nullptr) {
                 if (e->destIndex == v) { segPrice = e->price; break; }
                 e = e->next;
             }
-            Airport au = sys.routeGraph.getAirportByIndex(u);
-            Airport av = sys.routeGraph.getAirportByIndex(v);
+            Airport au = available.getAirportByIndex(u);
+            Airport av = available.getAirportByIndex(v);
             if (i > 0) os << ",";
             os << "{\"from\":\"" << jsonEscape(au.airport_id)
                << "\",\"to\":\"" << jsonEscape(av.airport_id)
@@ -764,18 +842,80 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
         return;
     }
 
-    // POST /api/airport/add (F1)
-    if (method == "POST" && path == "/api/airport/add") {
+    // POST /api/airport/add or /api/airport/update (F1)
+    if (method == "POST" && (path == "/api/airport/add" || path == "/api/airport/update")) {
         Airport a;
         copySafe(a.airport_id, getParam(body, "airport_id").c_str(), sizeof(a.airport_id));
         copySafe(a.name, getParam(body, "name").c_str(), sizeof(a.name));
         copySafe(a.city, getParam(body, "city").c_str(), sizeof(a.city));
-        ResultCode rc = sys.flightMgr.addAirport(a);
-        if (rc == RESULT_OK) sys.routeGraph.addAirport(a);
+        bool edit = path == "/api/airport/update";
+        if (getParam(body, "airport_id").size() >= sizeof(a.airport_id) ||
+            getParam(body, "name").size() >= sizeof(a.name) ||
+            getParam(body, "city").size() >= sizeof(a.city) ||
+            !fieldsOK(a) || !*a.name || !*a.city ||
+            (!edit && sys.routeGraph.getNumVertices() >= MAX_AIRPORTS))
+            return reject("Thông tin sân bay không hợp lệ.");
+        ResultCode rc = edit ? sys.flightMgr.updateAirport(a) : sys.flightMgr.addAirport(a);
+        if (rc == RESULT_OK) {
+            if (edit) sys.routeGraph.updateAirport(a);
+            else sys.routeGraph.addAirport(a);
+        }
         ostringstream os;
         os << "{\"ok\":" << (rc == RESULT_OK ? "true" : "false")
            << ",\"message\":\"" << jsonEscape(getResultMessage(rc)) << "\"}";
-        sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+        replyChange(rc == RESULT_OK, os);
+        return;
+    }
+
+    // POST /api/airport/delete (F1 - Chan xoa neu san bay dang duoc chuyen bay hoac tuyen bay su dung)
+    if (method == "POST" && path == "/api/airport/delete") {
+        string aid = getParam(body, "airport_id");
+        // Kiem tra co tuyen bay nao trong do thi dung san bay nay khong
+        bool usedInRoute = false;
+        int nR = sys.routeGraph.getNumEdges();
+        Route* arrR = (nR > 0) ? new Route[nR] : nullptr;
+        int actualR = (nR > 0) ? sys.routeGraph.exportRoutes(arrR, nR) : 0;
+        for (int i = 0; i < actualR; i++) {
+            if (strcmp(arrR[i].origin, aid.c_str()) == 0 ||
+                strcmp(arrR[i].destination, aid.c_str()) == 0) {
+                usedInRoute = true;
+                break;
+            }
+        }
+        if (usedInRoute) {
+            delete[] arrR;
+            ostringstream os;
+            os << "{\"ok\":false,\"message\":\"Khong the xoa san bay " << jsonEscape(aid.c_str())
+               << " vi dang duoc su dung trong mang luoi tuyen bay!\"}";
+            sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+            return;
+        }
+
+        // Kiem tra co chuyen bay nao dung san bay nay khong (FlightManager tra RESULT_IN_USE)
+        ResultCode rc = sys.flightMgr.removeAirport(aid.c_str());
+        if (rc == RESULT_OK) {
+            // Dong bo lai Graph sau khi xoa san bay khong dung
+            sys.routeGraph.clear();
+            int nA = sys.flightMgr.getAirportTable().getSize();
+            if (nA > 0) {
+                Airport* arrA = new Airport[nA];
+                sys.flightMgr.getAirportTable().toArray(arrA);
+                for (int i = 0; i < nA; i++) sys.routeGraph.addAirport(arrA[i]);
+                delete[] arrA;
+            }
+            for (int i = 0; i < actualR; i++) sys.routeGraph.addRouteFromModel(arrR[i]);
+        }
+        delete[] arrR;
+
+        ostringstream os;
+        if (rc == RESULT_IN_USE) {
+            os << "{\"ok\":false,\"message\":\"Khong the xoa san bay " << jsonEscape(aid.c_str())
+               << " vi dang co chuyen bay su dung!\"}";
+        } else {
+            os << "{\"ok\":" << (rc == RESULT_OK ? "true" : "false")
+               << ",\"message\":\"" << jsonEscape(getResultMessage(rc)) << "\"}";
+        }
+        replyChange(rc == RESULT_OK, os);
         return;
     }
 
@@ -785,43 +925,70 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
         copySafe(r.route_id, getParam(body, "route_id").c_str(), sizeof(r.route_id));
         copySafe(r.origin, getParam(body, "origin").c_str(), sizeof(r.origin));
         copySafe(r.destination, getParam(body, "destination").c_str(), sizeof(r.destination));
-        r.base_price = atof(getParam(body, "base_price").c_str());
-        r.distance_km = atoi(getParam(body, "distance_km").c_str());
-        bool ok = sys.routeGraph.addRouteFromModel(r);
+        r.base_price = inputNumber(getParam(body, "base_price"));
+        r.distance_km = inputNumber(getParam(body, "distance_km"));
+        bool ok = fieldsOK(r) && r.distance_km > 0 && sys.routeGraph.addRouteFromModel(r);
         ostringstream os;
         os << "{\"ok\":" << (ok ? "true" : "false")
            << ",\"message\":\"" << (ok ? "Da them/cap nhat tuyen bay vao do thi!" : "Tuyen bay khong hop le (san bay phai ton tai, khac nhau, gia >= 0)") << "\"}";
-        sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+        replyChange(ok, os);
         return;
     }
 
-    // POST /api/flight/add (F1)
-    if (method == "POST" && path == "/api/flight/add") {
+    // POST /api/flight/add or /api/flight/update (F1)
+    if (method == "POST" && (path == "/api/flight/add" || path == "/api/flight/update")) {
         Flight f;
         copySafe(f.flight_id, getParam(body, "flight_id").c_str(), sizeof(f.flight_id));
         copySafe(f.route_id, getParam(body, "route_id").c_str(), sizeof(f.route_id));
         copySafe(f.origin, getParam(body, "origin").c_str(), sizeof(f.origin));
         copySafe(f.destination, getParam(body, "destination").c_str(), sizeof(f.destination));
         copySafe(f.departure_time, getParam(body, "departure_time").c_str(), sizeof(f.departure_time));
-        f.price = atof(getParam(body, "price").c_str());
-        f.total_seats = atoi(getParam(body, "total_seats").c_str());
-        f.available_seats = atoi(getParam(body, "available_seats").c_str());
-        ResultCode rc = sys.flightMgr.addFlight(f);
+        f.price = inputNumber(getParam(body, "price"));
+        f.total_seats = inputNumber(getParam(body, "total_seats"));
+        f.available_seats = inputNumber(getParam(body, "available_seats"));
+        bool edit = path == "/api/flight/update";
+        if (getParam(body, "flight_id").size() >= sizeof(f.flight_id) ||
+            !fieldsOK(f) || !f.isValid()) return reject("Thông tin chuyến bay không hợp lệ.");
+        if (edit) {
+            Flight* old = sys.flightMgr.findFlight(f.flight_id);
+            if (!old) return reject("Không tìm thấy chuyến bay.");
+            int waiting = sys.bookingMgr.getWaitlistSize(f.flight_id);
+            int booked = bookingCount(sys, f.flight_id, true);
+            if ((waiting && f.available_seats != 0) || f.total_seats - f.available_seats < booked)
+                return reject("Số ghế không khớp với vé đã đặt hoặc hàng chờ.");
+            if ((waiting || booked) && (strcmp(old->origin, f.origin) ||
+                                         strcmp(old->destination, f.destination)))
+                return reject("Không thể đổi hành trình khi còn vé hoặc khách chờ.");
+        }
+        ResultCode rc = edit ? sys.flightMgr.updateFlight(f) : sys.flightMgr.addFlight(f);
         ostringstream os;
         os << "{\"ok\":" << (rc == RESULT_OK ? "true" : "false")
            << ",\"message\":\"" << jsonEscape(getResultMessage(rc)) << "\"}";
-        sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+        replyChange(rc == RESULT_OK, os);
         return;
     }
 
-    // POST /api/flight/delete (F1)
+    // POST /api/flight/delete (F1 - Chan xoa neu chuyen bay dang co ve da dat hoac khach trong hang cho)
     if (method == "POST" && path == "/api/flight/delete") {
         string fid = getParam(body, "flight_id");
+        int activeBookings = bookingCount(sys, fid.c_str(), true);
+        if (!activeBookings && bookingCount(sys, fid.c_str(), false))
+            return reject("Chuyến bay đang có lịch sử vé đã hủy.");
+        int waitCount = sys.bookingMgr.getWaitlistSize(fid.c_str());
+        if (activeBookings > 0 || waitCount > 0) {
+            ostringstream os;
+            os << "{\"ok\":false,\"message\":\"Khong the xoa chuyen bay " << jsonEscape(fid.c_str())
+               << " vi dang co " << activeBookings << " ve da dat va "
+               << waitCount << " khach trong danh sach cho!\"}";
+            sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+            return;
+        }
+
         ResultCode rc = sys.flightMgr.removeFlight(fid.c_str());
         ostringstream os;
         os << "{\"ok\":" << (rc == RESULT_OK ? "true" : "false")
            << ",\"message\":\"" << jsonEscape(getResultMessage(rc)) << "\"}";
-        sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+        replyChange(rc == RESULT_OK, os);
         return;
     }
 
@@ -841,13 +1008,23 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
             return;
         }
 
-        if (paxId.empty()) {
+        bool newPassenger = paxId.empty();
+        string vip = getParam(body, "is_vip");
+        if (!vip.empty() && vip != "true" && vip != "false" && vip != "1" && vip != "0")
+            return reject("Hạng khách không hợp lệ.");
+        if (fl->available_seats > 0 && (seat.empty() || seat.size() >= sizeof(Booking::seat) ||
+            seat.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != string::npos))
+            return reject("Vui lòng nhập số ghế hợp lệ.");
+        if (newPassenger) {
+            if (fullName.size() >= sizeof(Passenger::full_name) ||
+                phone.size() >= sizeof(Passenger::phone) || idCard.size() >= sizeof(Passenger::id_card))
+                return reject("Thông tin hành khách quá dài.");
             Passenger p;
             generateNextPassengerId(sys, p.passenger_id, sizeof(p.passenger_id));
             copySafe(p.full_name, fullName.c_str(), sizeof(p.full_name));
             copySafe(p.phone, phone.c_str(), sizeof(p.phone));
             copySafe(p.id_card, idCard.c_str(), sizeof(p.id_card));
-            if (!p.isValid() || !sys.passengers.insert(p)) {
+            if (!fieldsOK(p) || !p.isValid() || !sys.passengers.insert(p)) {
                 sendResponse(client, "200 OK", "application/json; charset=utf-8",
                              "{\"ok\":false,\"message\":\"Vui long nhap ho ten hanh khach moi\"}");
                 return;
@@ -863,17 +1040,18 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
         generateNextBookingId(sys, newBk.booking_id, sizeof(newBk.booking_id));
         copySafe(newBk.passenger_id, paxId.c_str(), sizeof(newBk.passenger_id));
         copySafe(newBk.flight_id, fid.c_str(), sizeof(newBk.flight_id));
-        copySafe(newBk.seat, seat.empty() ? "AUTO" : seat.c_str(), sizeof(newBk.seat));
+        copySafe(newBk.seat, seat.c_str(), sizeof(newBk.seat));
         copySafe(newBk.status, "BOOKED", sizeof(newBk.status));
         getCurrentTimeString(newBk.booking_time, sizeof(newBk.booking_time));
 
-        int bkCount = sys.bookings.getSize();
+        int bkCount = fl->available_seats ? sys.bookings.getSize() : 0;
         Booking* existingArr = (bkCount > 0) ? new Booking[bkCount] : nullptr;
         if (bkCount > 0) sys.bookings.toArray(existingArr);
 
         WaitlistEntry waitEntry;
         bool autoWait = (fl->available_seats == 0);
-        BookingResult res = sys.bookingMgr.bookTicket(*fl, newBk, existingArr, bkCount, autoWait, &waitEntry);
+        BookingResult res = sys.bookingMgr.bookTicket(*fl, newBk, existingArr, bkCount, autoWait, &waitEntry,
+                                                    vip == "true" || vip == "1");
         delete[] existingArr;
 
         ostringstream os;
@@ -882,13 +1060,17 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
             os << "{\"ok\":true,\"waitlisted\":false,\"booking_id\":\"" << jsonEscape(newBk.booking_id)
                << "\",\"message\":\"Dat ve thanh cong! Ma dat cho: " << jsonEscape(newBk.booking_id) << "\"}";
         } else if (res == BOOKING_ADDED_TO_WAITLIST) {
-            os << "{\"ok\":true,\"waitlisted\":true,\"position\":" << waitEntry.position
-               << ",\"message\":\"Chuyen bay da het ghe! Da xep " << jsonEscape(waitEntry.passenger_id)
-               << " vao danh sach cho tai vi tri #" << waitEntry.position << "\"}";
+            int rank = sys.bookingMgr.waitlistRank(fid.c_str(), paxId.c_str());
+            os << "{\"ok\":true,\"waitlisted\":true,\"position\":" << rank
+               << ",\"registration\":" << waitEntry.position
+               << ",\"is_vip\":" << (waitEntry.is_vip ? "true" : "false")
+               << ",\"message\":\"Đã đăng ký chờ " << (waitEntry.is_vip ? "VIP" : "thường")
+               << " cho " << jsonEscape(waitEntry.passenger_id) << " ở vị trí #" << rank << ".\"}";
         } else {
+            if (newPassenger) sys.passengers.remove(paxId.c_str());
             os << "{\"ok\":false,\"message\":\"" << jsonEscape(getBookingResultMessage(res)) << "\"}";
         }
-        sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+        replyChange(res == BOOKING_OK || res == BOOKING_ADDED_TO_WAITLIST, os);
         return;
     }
 
@@ -931,7 +1113,7 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
             os << "{\"ok\":true,\"reassigned\":false,\"message\":\"Da huy ve "
                << jsonEscape(bk->booking_id) << " va hoan 1 ghe trong. Co the bam Hoan tac (Undo)!\"}";
         }
-        sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+        replyChange(res == BOOKING_OK, os);
         return;
     }
 
@@ -958,7 +1140,7 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
         } else {
             os << "{\"ok\":false,\"message\":\"" << jsonEscape(getBookingResultMessage(res)) << "\"}";
         }
-        sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+        replyChange(res == BOOKING_OK, os);
         return;
     }
 
@@ -980,14 +1162,15 @@ static void handleRequest(FlightBookingSystem& sys, SOCKET client,
     if (method == "POST" && path == "/api/file/load") {
         bool bin = (getParam(body, "format") == "binary");
         auto t0 = chrono::high_resolution_clock::now();
-        bool ok = loadAllData(sys, "data", bin);
+        string error;
+        bool ok = loadAllData(live, "data", bin, error);
         auto t1 = chrono::high_resolution_clock::now();
         double ms = chrono::duration<double, milli>(t1 - t0).count();
         ostringstream os;
         os << "{\"ok\":" << (ok ? "true" : "false") << ",\"elapsedMs\":" << ms
            << ",\"message\":\"" << (ok ? (bin ? "Da nap lai 6 bang tu data/*.bin (Binary)" : "Da nap lai 6 bang tu data/*.csv (CSV)")
-                                       : "Khong tim thay file du lieu (hay luu truoc)") << "\"}";
-        sendResponse(client, "200 OK", "application/json; charset=utf-8", os.str());
+                                       : "Không thể nạp " + error + ". Dữ liệu hiện tại được giữ nguyên.") << "\"}";
+        replyChange(ok, os);
         return;
     }
 
@@ -1011,9 +1194,23 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    FlightBookingSystem sys;
-    if (loadAllData(sys, "data", false)) {
-        cout << "[OK] Da nap du lieu mau tu data/*.csv ("
+    unique_ptr<FlightBookingSystem> live;
+    string error;
+    const char* session = latestSession();
+    if (session && !loadAllData(live, session, true, error)) {
+        cerr << "Loi ban tu luu: " << error << ". Thu phien truoc.\n";
+        const char* previous = strcmp(session, "data/session-A") ? "data/session-A" : "data/session-B";
+        if (!loadAllData(live, previous, true, error))
+            cerr << "Khong co phien truoc hop le. Thu nap CSV.\n";
+    }
+    if (!live && !loadAllData(live, "data", false, error)) {
+        cerr << "Khong the khoi dong: " << error << "\n";
+        WSACleanup();
+        return 1;
+    }
+    {
+        FlightBookingSystem& sys = *live;
+        cout << "[OK] Da nap du lieu ("
              << sys.flightMgr.getAirportTable().getSize() << " san bay, "
              << sys.routeGraph.getNumEdges() << " tuyen, "
              << sys.flightMgr.getFlightTable().getSize() << " chuyen bay, "
@@ -1090,7 +1287,7 @@ int main(int argc, char* argv[]) {
             ls >> method >> fullPath;
 
             string body = (headerEnd != string::npos) ? req.substr(headerEnd + 4) : "";
-            handleRequest(sys, client, method, fullPath, body);
+            handleRequest(live, client, method, fullPath, body);
         }
         closesocket(client);
     }

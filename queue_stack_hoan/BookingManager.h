@@ -3,12 +3,13 @@
 
 #include "../common/Models.h"
 #include "Queue.h"
+#include "PriorityQueue.h"
 #include "Stack.h"
 
 // ============================================================================
-// BookingManager.h - Muc 3.3: Dat ve, huy ve, danh sach cho (FIFO) & Undo (LIFO)
+// BookingManager.h - Muc 3.3: Dat ve, huy ve, danh sach cho (VIP, sau do FIFO cung hang) & Undo (LIFO)
 //   - F2: Dat ve & huy ve (kiem tra ghe trong, rang buoc (flight_id, seat))
-//   - F4: Quan ly danh sach cho theo tung chuyen bay (Queue FIFO) & tu dong cap ghe
+//   - F4: Quan ly danh sach cho theo tung chuyen bay (Queue VIP, sau do FIFO cung hang) & tu dong cap ghe
 //   - F7: Hoan tac thao tac huy ve gan nhat (Stack LIFO)
 // Module doc lap, chi phu thuoc common/Models.h, Queue.h, Stack.h (khong dung STL).
 // ============================================================================
@@ -31,7 +32,7 @@ const char* getBookingResultMessage(BookingResult code);
 // Ban ghi luu vet lich su huy ve cho chuc nang Hoan tac (F7 - Undo)
 struct UndoRecord {
     Booking cancelledBooking;   // Thong tin ve da bi huy
-    bool seatReassigned;        // True neu ghe da duoc cap cho nguoi trong danh sach cho
+    bool seatReassigned;        // True neu ghe da duoc cap cho khach khac
 
     UndoRecord() {
         seatReassigned = false;
@@ -40,14 +41,20 @@ struct UndoRecord {
 
 class BookingManager {
 private:
-    // Moi chuyen bay (flight_id) co mot hang doi FIFO va bo dem vi tri rieng
+    // Moi chuyen bay (flight_id) co mot hang doi VIP, sau do FIFO cung hang va bo dem vi tri rieng
+    static bool higherPriority(const WaitlistEntry& a, const WaitlistEntry& b) {
+        if (a.is_vip != b.is_vip) return a.is_vip;
+        int timeOrder = std::strcmp(a.request_time, b.request_time);
+        return timeOrder ? timeOrder < 0 : a.position < b.position;
+    }
+
     struct FlightWaitlistNode {
         char flight_id[12];
-        MyQueue<WaitlistEntry> queue;
+        MyPriorityQueue<WaitlistEntry> queue;
         int nextPosition;
         FlightWaitlistNode* next;
 
-        FlightWaitlistNode() {
+        FlightWaitlistNode() : queue(higherPriority) {
             flight_id[0] = '\0';
             nextPosition = 1;
             next = nullptr;
@@ -79,11 +86,14 @@ public:
     //   - autoWaitlist == false: tra ve BOOKING_FLIGHT_FULL.
     BookingResult bookTicket(Flight& flight, const Booking& newBooking,
                              const Booking* existingBookings = nullptr, int bookingCount = 0,
-                             bool autoWaitlist = false, WaitlistEntry* outWaitEntry = nullptr);
+                             bool autoWaitlist = false, WaitlistEntry* outWaitEntry = nullptr,
+                             bool isVip = false);
 
-    // ---- F4: Danh sach cho (FIFO theo tung chuyen bay) ----
+    // ---- F4: Danh sach cho (VIP, sau do FIFO cung hang theo tung chuyen bay) ----
     BookingResult addToWaitingList(const char* flightId, const char* passengerId,
-                                   const char* requestTime, WaitlistEntry* outEntry = nullptr);
+                                   const char* requestTime, WaitlistEntry* outEntry = nullptr,
+                                   bool isVip = false);
+    int waitlistRank(const char* flightId, const char* passengerId) const;
 
     // Nap 1 ban ghi tu file (VD: data/waitlist.csv), giu nguyen position va dong bo nextPosition
     BookingResult loadWaitlistEntry(const WaitlistEntry& entry);
