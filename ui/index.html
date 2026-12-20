@@ -401,6 +401,21 @@
   .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
   .modal-close { border: none; background: transparent; font-size: 22px; cursor: pointer; color: var(--muted); }
 
+  #storageModal .modal { max-width: 600px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .storage-export {
+    background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 12px;
+    padding: 16px; margin-bottom: 20px;
+  }
+  .storage-export label, .storage-heading { font-size: 15px; font-weight: 650; }
+  .storage-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .storage-actions select { min-width: 0; flex: 1 1 220px; }
+  .storage-actions .btn { justify-content: center; flex: 1 1 145px; }
+  .storage-note { font-size: 13px; line-height: 1.5; color: #475569; margin-top: 7px; }
+  .storage-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); margin-bottom: 14px; }
+  .storage-grid .btn { padding: 10px 6px; }
+  #fileOpStatus { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
+                  font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
   /* Toast */
   .toast-wrap {
     position: fixed;
@@ -727,23 +742,41 @@
 
 <!-- Modal: Storage (Save / Load CSV & Binary) -->
 <div class="modal-backdrop" id="storageModal">
-  <div class="modal" style="max-width:580px;">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="storageTitle">
     <div class="modal-header">
-      <h3>Lưu &amp; Nạp dữ liệu hệ thống</h3>
-      <button class="modal-close" onclick="closeModal('storageModal')">&times;</button>
+      <h3 id="storageTitle">Lưu và nạp dữ liệu</h3>
+      <button class="modal-close" aria-label="Đóng" onclick="closeModal('storageModal')">&times;</button>
     </div>
-    <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">
-      Hệ thống tự lưu sau mỗi thay đổi và khôi phục khi khởi động lại. Các nút bên dưới lưu hoặc nạp bản riêng của 6 bảng dữ liệu (<code>airports</code>, <code>routes</code>, <code>flights</code>, <code>passengers</code>, <code>bookings</code>, <code>waitlist</code>) trong thư mục <code>data/</code>.
-    </p>
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px;">
-      <button class="btn btn-primary" style="justify-content:center; padding:12px;" onclick="fileOp('save','csv', this)">&#128190; Lưu ra CSV (data/*.csv)</button>
-      <button class="btn btn-success" style="justify-content:center; padding:12px;" onclick="fileOp('save','binary', this)">&#9889; Lưu ra Binary (data/*.bin)</button>
-      <button class="btn btn-outline" style="justify-content:center; padding:12px;" onclick="fileOp('load','csv', this)">&#128194; Nạp lại từ CSV</button>
-      <button class="btn btn-outline" style="justify-content:center; padding:12px;" onclick="fileOp('load','binary', this)">&#128194; Nạp lại từ Binary</button>
+    <div class="storage-export">
+      <label for="csvTable">Xuất CSV về máy</label>
+      <div class="storage-actions">
+        <select id="csvTable" aria-describedby="csvHint" onchange="updateExportHint()">
+          <option value="flights">Chuyến bay</option>
+          <option value="bookings">Vé đặt chỗ</option>
+          <option value="passengers">Hành khách</option>
+          <option value="waitlist">Danh sách chờ</option>
+          <option value="airports">Sân bay</option>
+          <option value="routes">Tuyến bay</option>
+          <option value="all" id="allCsv" hidden>Tất cả 6 bảng</option>
+        </select>
+        <button id="exportCsv" class="btn btn-primary" onclick="exportCsvFiles()">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>
+          </svg>
+          <span id="exportLabel">Lưu CSV…</span>
+        </button>
+      </div>
+      <p class="storage-note" id="csvHint"></p>
     </div>
-    <div id="fileOpStatus" style="padding:14px; border-radius:11px; background:#f8fafc; border:1px solid var(--border); font-size:13px; color:var(--muted);">
-      Chọn thao tác Lưu hoặc Nạp ở trên để xem kết quả chi tiết.
+    <h4 class="storage-heading">Sao lưu trên máy chủ</h4>
+    <p class="storage-note">Bản sao gồm 6 bảng trong <code>data/</code>. Lưu sẽ ghi đè bản sao cùng định dạng. Nạp sẽ thay dữ liệu hiện tại và xóa lịch sử hoàn tác.</p>
+    <div class="storage-actions storage-grid">
+      <button class="btn btn-outline" onclick="fileOp('save','csv', this)">Sao lưu CSV</button>
+      <button class="btn btn-outline" onclick="fileOp('save','binary', this)">Sao lưu Binary</button>
+      <button class="btn btn-outline" onclick="fileOp('load','csv', this)">Nạp lại từ CSV</button>
+      <button class="btn btn-outline" onclick="fileOp('load','binary', this)">Nạp lại từ Binary</button>
     </div>
+    <div id="fileOpStatus" role="status" aria-live="polite">Hệ thống tự lưu phiên làm việc sau mỗi thay đổi.</div>
   </div>
 </div>
 
@@ -1487,8 +1520,134 @@ async function runDijkstra() {
 }
 
 // Lưu / Nạp dữ liệu (CSV & Binary) với phản hồi trực tiếp trong modal
+const csvHeaders = {
+  flights: 'flight_id,route_id,origin,destination,departure_time,price,total_seats,available_seats',
+  bookings: 'booking_id,passenger_id,flight_id,seat,status,booking_time',
+  passengers: 'passenger_id,full_name,phone,id_card',
+  waitlist: 'flight_id,passenger_id,position,request_time,is_vip',
+  airports: 'airport_id,name,city',
+  routes: 'route_id,origin,destination,base_price,distance_km'
+};
+
 function openStorageModal() {
+  document.getElementById('allCsv').hidden = !window.showDirectoryPicker;
+  updateExportHint();
   openModal('storageModal');
+}
+
+function updateExportHint() {
+  const table = document.getElementById('csvTable').value;
+  const all = table === 'all';
+  const nativeSave = !!window.showSaveFilePicker;
+  document.getElementById('exportLabel').textContent =
+    all ? 'Chọn thư mục…' : nativeSave ? 'Lưu CSV…' : 'Tải CSV';
+  document.getElementById('csvHint').textContent = all
+    ? 'Chọn nơi tạo thư mục mới chứa 6 tệp CSV, bao gồm thông tin hành khách.'
+    : table + '.csv · ' + (nativeSave
+        ? 'Bạn có thể đổi tên và chọn nơi lưu trong cửa sổ tiếp theo.'
+        : 'Trình duyệt sẽ tải tệp theo cài đặt tải xuống của bạn.');
+}
+
+function csvField(value) {
+  if (typeof value === 'boolean') return value ? '1' : '0';
+  let text = String(value ?? '');
+  // Treat spreadsheet formulas in user-entered text as literal values.
+  if (typeof value === 'string' && /^\s*[=+\-@]/.test(text)) text = "'" + text;
+  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
+function csvBlob(table, rows) {
+  const header = csvHeaders[table];
+  const keys = header.split(',');
+  const lines = rows.map(row => keys.map(k => csvField(row[k])).join(','));
+  lines.unshift(header);
+  return new Blob([lines.join('\r\n'), '\r\n'], { type: 'text/csv;charset=utf-8' });
+}
+
+async function writeCsv(handle, blob) {
+  const stream = await handle.createWritable();
+  try {
+    await stream.write(blob);
+    await stream.close();
+  } catch (error) {
+    await stream.abort().catch(() => {});
+    throw error;
+  }
+}
+
+function downloadCsv(name, blob) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+function reportExport(message, type) {
+  const box = document.getElementById('fileOpStatus');
+  box.textContent = message;
+  box.style.background = type === 'err' ? 'var(--danger-bg)' : type === 'ok' ? 'var(--success-bg)' : '#f0f9ff';
+  box.style.color = type === 'err' ? 'var(--danger)' : type === 'ok' ? 'var(--success)' : 'var(--primary-dark)';
+  box.style.borderColor = 'var(--border)';
+}
+
+async function exportCsvFiles() {
+  const table = document.getElementById('csvTable').value;
+  const filename = table + '.csv';
+  const controls = document.querySelectorAll('#storageModal .storage-actions :is(button, select)');
+  controls.forEach(el => el.disabled = true);
+  let written = 0;
+  let folderName = '';
+  try {
+    // Open the picker while the click still carries user activation.
+    let file, parent;
+    if (table === 'all') {
+      parent = await window.showDirectoryPicker({mode: 'readwrite'});
+    } else if (window.showSaveFilePicker) {
+      file = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{description: 'CSV', accept: {'text/csv': ['.csv']}}],
+        excludeAcceptAllOption: true
+      });
+    }
+
+    reportExport('Đang lấy dữ liệu mới nhất…');
+    const sort = document.getElementById('sortSelect').value;
+    const response = await fetch('/api/state?sort=' + encodeURIComponent(sort), {cache: 'no-store'});
+    if (!response.ok) throw new Error('Không lấy được dữ liệu từ máy chủ.');
+    const state = await response.json();
+    if (parent) {
+      folderName = 'SkyBook-' + new Date().toISOString().replace(/[:.]/g, '-');
+      const folder = await parent.getDirectoryHandle(folderName, {create: true});
+      for (const key of Object.keys(csvHeaders)) {
+        const handle = await folder.getFileHandle(key + '.csv', {create: true});
+        await writeCsv(handle, csvBlob(key, state[key]));
+        written++;
+      }
+      reportExport('Đã lưu 6 tệp CSV trong ' + parent.name + '/' + folderName + '.', 'ok');
+    } else {
+      const blob = csvBlob(table, state[table]);
+      if (file) {
+        await writeCsv(file, blob);
+        reportExport('Đã lưu ' + file.name + ' · ' + state[table].length + ' bản ghi.', 'ok');
+      } else {
+        downloadCsv(filename, blob);
+        reportExport('Đã gửi ' + filename + ' đến trình quản lý tải xuống.', 'ok');
+      }
+    }
+  } catch (error) {
+    if (written) {
+      reportExport('Chỉ lưu được ' + written + '/6 tệp trong ' + folderName + '. ' + error.message, 'err');
+    } else if (error.name === 'AbortError') {
+      reportExport('Đã hủy xuất CSV.');
+    } else {
+      reportExport('Không thể xuất CSV. ' + error.message, 'err');
+    }
+  } finally {
+    controls.forEach(el => el.disabled = false);
+  }
 }
 
 async function fileOp(action, format, btnEl) {
